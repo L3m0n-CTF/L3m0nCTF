@@ -105,12 +105,10 @@ def lines_with(text: str, needle: str) -> list[str]:
 
 def test_the_website_servers_serve_https_to_the_participant_vlans_only():
     cfg = example()
-    for role in ("s1", "s2"):
-        text = finals.render_firewall(cfg, role)
-        https = lines_with(text, "dport 443")
-        assert https, role
-        for ln in https:
-            assert cfg["VLAN2_SUBNET"] in ln and cfg["VLAN3_SUBNET"] in ln
+    s1 = lines_with(finals.render_firewall(cfg, "s1"), "dport 443")
+    assert s1 and all(cfg["VLAN2_SUBNET"] in ln and cfg["VLAN3_SUBNET"] in ln for ln in s1)
+    s2 = lines_with(finals.render_firewall(cfg, "s2"), "dport 443")
+    assert s2 and all(cfg["VLAN2_SUBNET"] not in ln and cfg["ADMIN_SSH_RANGE"] in ln for ln in s2), "the standby is for the crew until it takes over"
     for role in ("s3", "s4", "s5", "s6"):
         assert not lines_with(finals.render_firewall(cfg, role), "dport 443"), role
 

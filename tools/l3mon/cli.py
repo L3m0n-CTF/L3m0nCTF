@@ -72,6 +72,9 @@ def build_parser() -> argparse.ArgumentParser:
     ff = fsub.add_parser("firewall", help="print the nftables rules of one server")
     ff.add_argument("file")
     ff.add_argument("--role", required=True, help="s1, s2, s3, s4, s5 or s6")
+    fm = fsub.add_parser("matrix", help="print what a source must and must not reach (one probe per line) for finals/network-check.sh")
+    fm.add_argument("file")
+    fm.add_argument("--from", dest="source", required=True, help="s1..s6, participant2 or participant3")
 
     verify_command.add_parser(sub)
     return parser
@@ -143,6 +146,11 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"PROBLEM: {line}")
                 print("The settings are usable." if not found else f"{len(found)} problem(s) to fix before the firewall can be built.")
                 return 1 if found else 0
+            if args.finals_cmd == "matrix":
+                print(f"# L3m0nCTF finals network matrix from {args.source}: address port through|blocked label")
+                for addr, port, expected, label in finals.expected_matrix(cfg, args.source):
+                    print(f"{addr} {port} {expected} {label}")
+                return 0
             print(finals.render_firewall(cfg, args.role), end="")
             return 0
         except (finals.FinalsError, OSError) as exc:

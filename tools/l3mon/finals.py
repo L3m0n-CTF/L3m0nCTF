@@ -19,7 +19,7 @@ REQUIRED = [
 DEFAULTS = {
     "HTTPS_PORT": "443", "LB_PORT_RANGE": "3000-3999", "SYSLOG_PORT": "514", "NODE_EXPORTER_PORT": "9100",
     "GRAFANA_PORT": "8400", "PROMETHEUS_PORT": "9090", "LOKI_PORT": "8100", "AGENT_PORT": "8300", "ROUTER_PORT": "8090",
-    "CONFIRMED_WITH_ICTS": "no",
+    "CONFIRMED_WITH_ICTS": "no", "STANDBY_SERVES": "no",
 }
 SERVICE_PORT_KEYS = ["HTTPS_PORT", "SYSLOG_PORT", "NODE_EXPORTER_PORT", "GRAFANA_PORT", "PROMETHEUS_PORT", "LOKI_PORT", "AGENT_PORT", "ROUTER_PORT"]
 SERVERS = ["S1_IP", "S2_IP", "S3_IP", "S4_IP", "S5_IP", "S6_IP"]
@@ -144,7 +144,9 @@ def _services(cfg: dict, role: str) -> list[tuple[str, str, list[str]]]:
     svc: list[tuple[str, str, list[str]]] = []
     if role in ("s1", "s2"):
         peer = ip["s2"] if role == "s1" else ip["s1"]
-        svc.append(("tcp", _get(cfg, "HTTPS_PORT"), [v2, v3] + admin))
+        # The standby (S2) opens HTTPS to participants only once it has taken over; until then only the crew may look at it.
+        serves = role == "s1" or _get(cfg, "STANDBY_SERVES").lower() == "yes"
+        svc.append(("tcp", _get(cfg, "HTTPS_PORT"), ([v2, v3] if serves else []) + admin))
         svc.append(("tcp", "3306", [peer]))
         svc.append(("udp", "53", [v1]))
         svc.append(("tcp", "53", [v1]))
@@ -163,27 +165,88 @@ def _services(cfg: dict, role: str) -> list[tuple[str, str, list[str]]]:
     return svc
 
 
-def _output(cfg: dict, role: str) -> list[str]:
+def _egress(cfg: dict, role: str) -> list[tuple[list[str], str, str]]:
+    """(destinations, protocol, ports) a server may start a connection to; replies are always allowed separately."""
     ip = {n: cfg[f"{n.upper()}_IP"] for n in ROLES}
     challenge = [ip["s4"], ip["s5"], ip["s6"]]
-    lines = [f"ip daddr {cfg['NTP_SERVER']} udp dport 123 accept"]
-    if role != "s3":
-        s3, sl, loki = ip["s3"], _get(cfg, "SYSLOG_PORT"), _get(cfg, "LOKI_PORT")
-        lines += [f"ip daddr {s3} udp dport {sl} accept", f"ip daddr {s3} tcp dport {sl} accept", f"ip daddr {s3} tcp dport {loki} accept"]
-    if role not in ("s1", "s2"):
-        names = f"{{ {ip['s1']}, {ip['s2']} }}"
-        lines += [f"ip daddr {names} udp dport 53 accept", f"ip daddr {names} tcp dport 53 accept"]
     ports = f"{{ {_get(cfg, 'AGENT_PORT')}, {_get(cfg, 'ROUTER_PORT')} }}"
+    out: list[tuple[list[str], str, str]] = [([cfg["NTP_SERVER"]], "udp", "123")]
+    if role != "s3":
+        sl = _get(cfg, "SYSLOG_PORT")
+        out += [([ip["s3"]], "udp", sl), ([ip["s3"]], "tcp", sl), ([ip["s3"]], "tcp", _get(cfg, "LOKI_PORT"))]
+    if role not in ("s1", "s2"):
+        out += [([ip["s1"], ip["s2"]], "udp", "53"), ([ip["s1"], ip["s2"]], "tcp", "53")]
     if role in ("s1", "s2"):
-        peer = ip["s2"] if role == "s1" else ip["s1"]
-        lines.append(f"ip daddr {peer} tcp dport 3306 accept")
-        lines.append(f"ip daddr {_fmt(challenge)} tcp dport {ports} accept")
+        out += [([ip["s2"] if role == "s1" else ip["s1"]], "tcp", "3306"), (challenge, "tcp", ports)]
     if role == "s3":
-        lines.append(f"ip daddr {_fmt(challenge)} tcp dport {_get(cfg, 'LB_PORT_RANGE')} accept")
-        lines.append(f"ip daddr {_fmt(challenge)} tcp dport {ports} accept")
-        others = [ip[n] for n in ROLES if n != "s3"]
-        lines.append(f"ip daddr {_fmt(others)} tcp dport {_get(cfg, 'NODE_EXPORTER_PORT')} accept")
-    return lines
+        out += [(challenge, "tcp", _get(cfg, "LB_PORT_RANGE")), (challenge, "tcp", ports)]
+        out.append(([ip[n] for n in ROLES if n != "s3"], "tcp", _get(cfg, "NODE_EXPORTER_PORT")))
+    return out
+
+
+def _output(cfg: dict, role: str) -> list[str]:
+    return [f"ip daddr {_fmt(dests)} {proto} dport {ports} accept" for dests, proto, ports in _egress(cfg, role)]
+
+
+# --- the network matrix -----------------------------------------------------------------------------------------------------------------------
+
+def _port_ranges(expr: str) -> list[tuple[int, int]]:
+    out = []
+    for part in expr.replace("{", " ").replace("}", " ").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        lo, _, hi = part.partition("-")
+        out.append((int(lo), int(hi or lo)))
+    return out
+
+
+def _port_in(expr: str, port: int) -> bool:
+    return any(lo <= port <= hi for lo, hi in _port_ranges(expr))
+
+
+def _source_net(cfg: dict, source: str):
+    if source in ROLES:
+        return ipaddress.ip_network(cfg[f"{source.upper()}_IP"] + "/32")
+    if source in ("participant2", "participant3"):
+        return _network(cfg["VLAN2_SUBNET" if source == "participant2" else "VLAN3_SUBNET"])
+    raise FinalsError(f"unknown source {source!r}: use s1..s6, participant2 or participant3")
+
+
+def _within(net, entries: list[str]) -> bool:
+    return any(net.version == _network(e).version and net.subnet_of(_network(e)) for e in entries)
+
+
+def expected_matrix(cfg: dict, source: str) -> list[tuple[str, int, str, str]]:
+    """(address, port, 'through' | 'blocked', label) for every probe worth making from `source`. Built from the same service and egress tables as the firewall.
+    Only TCP can be probed; 'through' means packets arrive (the connection is accepted or refused), 'blocked' means nothing answers."""
+    src = _source_net(cfg, source)
+    bad = validate(cfg)
+    if bad:
+        raise FinalsError("the settings are not usable: " + "; ".join(bad))
+    probe_ports = {22, 9999}
+    for role in ROLES:
+        for proto, ports, _ in _services(cfg, role):
+            if proto == "tcp":
+                for lo, hi in _port_ranges(ports):
+                    probe_ports.update({lo, (lo + hi) // 2, hi})
+    for role in ROLES:
+        for _, proto, ports in _egress(cfg, role):
+            if proto == "tcp":
+                for lo, hi in _port_ranges(ports):
+                    probe_ports.update({lo, hi})
+    rows = []
+    for dest in ROLES:
+        if dest == source:
+            continue
+        dest_ip = cfg[f"{dest.upper()}_IP"]
+        services = [(ports, srcs) for proto, ports, srcs in _services(cfg, dest) if proto == "tcp"]
+        out_rules = [(dests, ports) for dests, proto, ports in _egress(cfg, source) if proto == "tcp"] if source in ROLES else None
+        for port in sorted(probe_ports):
+            ingress = port == 22 and _within(src, _admin(cfg)) or any(_port_in(ports, port) and _within(src, srcs) for ports, srcs in services)
+            egress_ok = True if out_rules is None else any(dest_ip in dests and _port_in(ports, port) for dests, ports in out_rules)
+            rows.append((dest_ip, port, "through" if ingress and egress_ok else "blocked", f"{source}->{dest}"))
+    return rows
 
 
 def render_firewall(cfg: dict, role: str) -> str:

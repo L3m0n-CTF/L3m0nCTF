@@ -22,8 +22,9 @@ The plan these scripts serve is six virtual machines on five physical servers:
 | **Survey**: a read-only report of one server (system, size, disks, clock, network, Docker, firewall, ports, reachability) | `finals/survey.sh` | Built and tested |
 | **Settings**: the networks, the six server addresses and the ports, checked for mistakes | `finals/finals.env.example`, `python -m l3mon finals check` | Built and tested |
 | **Firewall**: one set of rules per server, default deny in and out, loaded with a safety timer | `python -m l3mon finals firewall`, `finals/firewall.sh` | Built and tested (nft accepts all six; load, self-revert and confirm tested with real rules) |
+| **Network matrix**: what each source must and must not reach, probed from the machine itself | `python -m l3mon finals matrix`, `finals/network-check.sh` | Built and tested |
 
-The next pieces (the network matrix check, the offline bundle, the role installers, replication and failover for S1/S2) are planned in the order
+The next pieces (the offline bundle, the role installers, replication and failover for S1/S2) are planned in the order
 they are needed; this page grows as each one is added.
 
 ## Step 0: survey every server before anything else
@@ -85,3 +86,22 @@ input hook sees them.
 
 Run `apply` on a server only when a second way in exists (a console, or a second SSH session that you open before the timer ends). The timer is the
 net, not the plan.
+
+## Step 2: prove the network does what the plan says
+
+The plan is a list of who may reach what. Once the firewalls are on (ICTS's and ours), prove it from both sides instead of trusting it. The matrix is
+made from the same settings as the firewall, so the two cannot drift apart: for one source it lists every address and port worth probing and whether
+packets must get `through` or must be `blocked`.
+
+```bash
+cd tools && python -m l3mon finals matrix ../finals/finals.env --from s4 > ../finals/matrix-s4.txt     # on the crew laptop; also s1..s6, participant2, participant3
+bash finals/network-check.sh --matrix finals/matrix-s4.txt                                              # on server S4 (needs only bash)
+bash finals/network-check.sh --matrix finals/matrix-participant2.txt --only-failures                    # on a laptop plugged into a VLAN 2 port
+```
+
+Every line prints `PASS` or `FAIL`; the last line says how many probes failed and the exit status is 1 if any did. "Through" means a connection is
+accepted or refused (the packets arrived); "blocked" means nothing answered within the timeout, which is what a dropping firewall does. Run it from
+every server and from one laptop in each participant VLAN before the event, and again after any change to either firewall. A `FAIL ... expected blocked
+got through` is a hole; a `FAIL ... expected through got blocked` is something participants or servers will notice.
+
+The standby server S2 serves participants only after it has taken over: set `STANDBY_SERVES=yes` in `finals.env` and re-apply S2's firewall at that moment.
