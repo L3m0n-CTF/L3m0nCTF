@@ -206,3 +206,42 @@ def test_files_that_hold_real_addresses_can_never_be_committed(path):
 
 def test_the_example_settings_file_is_not_ignored():
     assert subprocess.run(["git", "check-ignore", "-q", "finals/finals.env.example"], cwd=ROOT).returncode == 1
+
+
+# --- S3 as the load balancer: each challenge host owns a slice of the participants' port range ------------------------------------------------
+
+def test_the_default_slices_cover_the_range_without_overlap():
+    slices = finals.host_ports(example())
+    assert list(slices) == ["S4", "S5", "S6"]
+    spans = sorted((lo, hi) for lo, hi in slices.values())
+    assert spans[0][0] == 3000 and spans[-1][1] == 3999
+    for (a_lo, a_hi), (b_lo, b_hi) in zip(spans, spans[1:]):
+        assert a_hi + 1 == b_lo, "no gap and no overlap between the slices"
+
+
+def test_explicit_slices_are_used_and_checked():
+    assert finals.host_ports(example(S4_PORTS="3000-3099", S5_PORTS="3100-3199", S6_PORTS="3200-3999"))["S6"] == (3200, 3999)
+    for change in ({"S4_PORTS": "2900-3100"}, {"S4_PORTS": "3100-3000"}, {"S5_PORTS": "3000-3500"}, {"S6_PORTS": "x"}):
+        found = problems(**change)
+        assert any(next(iter(change)) in p for p in found), (change, found)
+
+
+def test_only_the_load_balancer_forwards_and_it_forwards_each_slice_to_its_host():
+    cfg = example()
+    s3 = finals.render_firewall(cfg, "s3")
+    for name, (lo, hi) in finals.host_ports(cfg).items():
+        assert f"ip daddr {cfg['S3_IP']} tcp dport {lo}-{hi} dnat ip to {cfg[name + '_IP']}" in s3
+    assert f"ip daddr {{ {cfg['S4_IP']}, {cfg['S5_IP']}, {cfg['S6_IP']} }} tcp dport 3000-3999 snat ip to {cfg['S3_IP']}" in s3
+    for role in ("s1", "s2", "s4", "s5", "s6"):
+        text = finals.render_firewall(cfg, role)
+        assert "dnat ip to" not in text and "snat ip to" not in text, role
+
+
+@pytest.mark.parametrize("role", ROLES)
+def test_participant_traffic_that_is_only_routed_through_a_server_is_dropped(role):
+    cfg = example()
+    text = finals.render_firewall(cfg, role)
+    forward = text.split("chain forward {", 1)[1].split("chain published {", 1)[0]
+    lines = [ln.strip() for ln in forward.splitlines()]
+    jump = lines.index("ct status dnat jump published")
+    assert lines[jump + 1] == f"ip saddr {{ {cfg['VLAN2_SUBNET']}, {cfg['VLAN3_SUBNET']} }} drop", "after the published ports, anything else of theirs is dropped"

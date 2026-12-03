@@ -90,6 +90,30 @@ input hook sees them.
 Run `apply` on a server only when a second way in exists (a console, or a second SSH session that you open before the timer ends). The timer is the
 net, not the plan.
 
+### The load balancer (S3): one port, one instance
+
+Participants may reach exactly one address for instances: **S3, ports 3000-3999**. Every challenge instance gets its own port in that range, and S3 passes
+the connection on to the challenge host that owns the port. The range is cut into one slice per host (default 40 % S4, 40 % S5, 20 % S6, so 3000-3399,
+3400-3799, 3800-3999); set `S4_PORTS`, `S5_PORTS` and `S6_PORTS` in `finals.env` to choose other slices (all three, inside the range, no overlap). S3's
+firewall then rewrites the destination to the owning host and the source to S3's own address, so a challenge host only ever sees S3, and a participant
+never learns, or can reach, the address of a challenge host. `apply` on S3 refuses while IP forwarding is off, and tells you the two commands to turn it on.
+
+Each challenge host must serve exactly its slice. In `challenge-host.env` of S4, for the default slices:
+
+```
+TCP_PORT_FIRST=3000
+TCP_PORT_LAST=3399
+```
+
+and in the platform's `hosts.json` every challenge host keeps its own `url` and `router_url` but gets **S3's address** as `public_tcp_host`, because that is
+the address participants connect to. A web challenge is then declared with `protocol = "tcp"` in the challenge manifest, so that its instance is handed out
+as `S3 address : port` and opened in a browser as `http://S3-address:port/`. (Naming instances with a wildcard campus name instead is possible, but needs a
+wildcard record from ICTS and a port in the range for the router; see the open points in `network-requirements.md`.)
+
+`tools/tests/test_finals_forwarding.py` proves this with four network namespaces (a participant, S3, S4 and S5), each loaded with the rules this tool
+renders: a connection to a port of S4's slice reaches S4 and S4 sees S3 as the sender, a port of S5's slice reaches S5, nothing else on S3 answers a
+participant, and a participant cannot reach S4 directly.
+
 ## Step 2: prove the network does what the plan says
 
 The plan is a list of who may reach what. Once the firewalls are on (ICTS's and ours), prove it from both sides instead of trusting it. The matrix is

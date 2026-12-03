@@ -75,6 +75,18 @@ need_root() { is_root || die "$CMD loads or removes firewall rules: run it with 
 need_nft() { command -v nft >/dev/null 2>&1 || die "nft is not installed on this machine"; }
 table_loaded() { nft list table inet "$TABLE" >/dev/null 2>&1; }
 
+# S3 passes participants' connections on to the challenge hosts, which the kernel only does with IP forwarding on. Without it the rules would load
+# and every instance would stay unreachable, so apply refuses first (nothing is loaded yet) and says what to type.
+need_forwarding() {
+  [ "$ROLE" = "s3" ] || return 0
+  local f="${L3MON_FINALS_IP_FORWARD_FILE:-/proc/sys/net/ipv4/ip_forward}"
+  [ "$(cat "$f" 2>/dev/null)" = "1" ] && return 0
+  die "S3 forwards the participants' connections to the challenge hosts, and IP forwarding is off on this machine. Turn it on, and keep it on after a reboot:
+    sudo sysctl -w net.ipv4.ip_forward=1
+    echo 'net.ipv4.ip_forward=1' | sudo tee /etc/sysctl.d/90-l3mon-forward.conf
+  then run apply again. Nothing was loaded."
+}
+
 check_settings() {
   if [ "$ALLOW_UNCONFIRMED" = "1" ]; then
     tool finals check "$CONFIG" --allow-unconfirmed || die "the settings file has problems (listed above)"
@@ -112,6 +124,7 @@ case "$CMD" in
     need_root
     need_nft
     check_settings
+    need_forwarding
     umask 077
     mkdir -p "$STATE" || die "cannot create $STATE"
     chmod 700 "$STATE"

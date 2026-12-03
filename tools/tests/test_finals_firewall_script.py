@@ -72,9 +72,32 @@ def test_apply_refuses_values_that_are_not_confirmed_with_icts(tmp_path, clean):
     assert not table_exists()
 
 
+def forwarding(tmp_path: Path, value: str) -> dict:
+    """A stand-in for /proc/sys/net/ipv4/ip_forward, so the tests do not depend on this machine's settings."""
+    f = tmp_path / "ip_forward"
+    f.write_text(value + "\n")
+    return {"L3MON_FINALS_IP_FORWARD_FILE": str(f)}
+
+
+@real
+def test_the_load_balancer_is_not_loaded_while_ip_forwarding_is_off(tmp_path, clean):
+    r = sh("apply", "--config", str(EXAMPLE), "--role", "s3", "--allow-unconfirmed", state=tmp_path, check_env=forwarding(tmp_path, "0"))
+    assert r.returncode == 1
+    assert "ip_forward=1" in r.stdout + r.stderr and "Nothing was loaded" in r.stdout + r.stderr
+    assert not table_exists(), "nothing may be loaded when the load balancer could not work"
+    assert not (tmp_path / "revert.pid").exists(), "and no timer is left behind"
+
+
+@real
+def test_only_the_load_balancer_needs_ip_forwarding(tmp_path, clean):
+    r = sh("apply", "--config", str(EXAMPLE), "--role", "s4", "--allow-unconfirmed", "--revert-after", "3", state=tmp_path, check_env=forwarding(tmp_path, "0"))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert sh("revert", state=tmp_path).returncode == 0
+
+
 @real
 def test_unconfirmed_rules_remove_themselves_when_nobody_confirms(tmp_path, clean):
-    r = sh("apply", "--config", str(EXAMPLE), "--role", "s3", "--allow-unconfirmed", "--revert-after", "3", state=tmp_path)
+    r = sh("apply", "--config", str(EXAMPLE), "--role", "s3", "--allow-unconfirmed", "--revert-after", "3", state=tmp_path, check_env=forwarding(tmp_path, "1"))
     assert r.returncode == 0, r.stdout + r.stderr
     assert "confirm" in r.stdout and table_exists()
     for _ in range(40):

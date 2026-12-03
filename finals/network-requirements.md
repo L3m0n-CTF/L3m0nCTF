@@ -43,7 +43,7 @@ Everything else is dropped, in both directions. Replies to allowed connections a
 | S1 | S2 | TCP 3306 | Database replication |
 | S2 | S1 | TCP 3306 | Replication after a failover, in the other direction |
 | S1, S2 | S4, S5, S6 | TCP 8300, 8090 | The instancer's agent and router on each challenge host (`AGENT_PORT`, `ROUTER_PORT`) |
-| S3 | S4, S5, S6 | TCP 3000-3999 | The load balancer forwards participants' connections |
+| S3 | S4, S5, S6 | TCP 3000-3999 | The load balancer forwards participants' connections; each host serves its own slice of the range, and sees S3 as the sender |
 | S3 | S4, S5, S6 | TCP 8300, 8090 | Instance routes and health |
 | S3, S4, S5, S6 | S1, S2 | TCP and UDP 53 | Internal names |
 | S1, S2, S4, S5, S6 | S3 | UDP/TCP 514, TCP 8100 | Logs (`SYSLOG_PORT`, `LOKI_PORT`) |
@@ -57,14 +57,15 @@ refuses any setting that puts a service port inside `LB_PORT_RANGE`.
 
 - Participants open one website address that resolves, on the campus name server, to S1. The platform's certificate for it must be one the participants' devices
   trust (a campus certificate authority or a public certificate that was issued before the event; the servers themselves have no internet to fetch one).
-- Web challenge instances are addressed by name. Which naming is used on the finals network (a wildcard name pointing at S3, or plain ports) is decided with
-  ICTS; see the open points below.
+- Challenge instances are addressed by **port**: `S3 address : port`, one port per instance, so no wildcard name is needed. A wildcard campus name pointing
+  at S3 is the alternative; see the open points below.
 
 ## 5. Open points (decisions that change what is built)
 
-1. **How a web challenge instance is addressed** on the participants' side: a wildcard campus name that resolves to S3 (needs a wildcard record and a way to
-   reach it on one of the ports 3000-3999), or a plain port per instance (browsers then share cookies across ports of the same name, which a challenge that
-   sets a session cookie can trip over). The instancer today addresses web instances by name and raw TCP instances by port.
+1. **How a web challenge instance is addressed** on the participants' side. **Built and tested: a plain port per instance** on S3 (the safer choice: it needs
+   nothing from ICTS beyond the range, and it does not depend on a name server being right on the day). Its cost: browsers share cookies across the ports of one
+   address, so two web instances open at once in one browser can overwrite each other's session cookie, and the traffic is plain HTTP. The alternative is a
+   wildcard campus name that resolves to S3; it would need a wildcard record from ICTS. Say if ICTS can give one and it should be built as well.
 2. **Where the instancer's router runs** (S3 beside the load balancer, or on each challenge host as today), which decides whether S3 only forwards bytes or
    also reads the HTTP request.
 3. **The two standby moves**: whether failover to S2 is a manual switch (the crew changes the name and sets `STANDBY_SERVES=yes`) or an address that moves.

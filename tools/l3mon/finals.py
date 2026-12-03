@@ -21,6 +21,7 @@ DEFAULTS = {
     "GRAFANA_PORT": "8400", "PROMETHEUS_PORT": "9090", "LOKI_PORT": "8100", "AGENT_PORT": "8300", "ROUTER_PORT": "8090",
     "CONFIRMED_WITH_ICTS": "no", "STANDBY_SERVES": "no",
 }
+SLICE_KEYS = {"S4": "S4_PORTS", "S5": "S5_PORTS", "S6": "S6_PORTS"}
 SERVICE_PORT_KEYS = ["HTTPS_PORT", "SYSLOG_PORT", "NODE_EXPORTER_PORT", "GRAFANA_PORT", "PROMETHEUS_PORT", "LOKI_PORT", "AGENT_PORT", "ROUTER_PORT"]
 SERVERS = ["S1_IP", "S2_IP", "S3_IP", "S4_IP", "S5_IP", "S6_IP"]
 
@@ -53,6 +54,27 @@ def _port(value: str) -> int:
     if not value.isdigit() or not 1 <= int(value) <= 65535:
         raise ValueError(value)
     return int(value)
+
+
+def _span(text: str) -> tuple[int, int]:
+    lo_s, hi_s = text.split("-", 1)
+    return _port(lo_s.strip()), _port(hi_s.strip())
+
+
+def host_ports(cfg: dict) -> dict[str, tuple[int, int]]:
+    """The slice of the participants' port range each challenge host serves, for example {'S4': (3000, 3399), ...}. The load balancer (S3) forwards a port to
+    the host that owns its slice, so a port number alone tells which host an instance runs on. Without explicit S4_PORTS, S5_PORTS and S6_PORTS the range is
+    cut into 40 %, 40 % and 20 % (S6 runs the fewer, heavier challenges)."""
+    lo, hi = _span(_get(cfg, "LB_PORT_RANGE"))
+    given = [k for k in SLICE_KEYS.values() if cfg.get(k, "").strip()]
+    if given:
+        if len(given) != 3:
+            raise FinalsError("give S4_PORTS, S5_PORTS and S6_PORTS all together, or none of them")
+        return {name: _span(cfg[key]) for name, key in SLICE_KEYS.items()}
+    n = hi - lo + 1
+    a_hi = lo + n * 2 // 5 - 1
+    b_hi = a_hi + n * 2 // 5
+    return {"S4": (lo, a_hi), "S5": (a_hi + 1, b_hi), "S6": (b_hi + 1, hi)}
 
 
 def validate(cfg: dict, strict: bool = False) -> list[str]:
@@ -121,6 +143,21 @@ def validate(cfg: dict, strict: bool = False) -> list[str]:
         if port in used:
             out.append(f"{key} uses port {port}, already used by {used[port]}")
         used.setdefault(port, key)
+    if lb:
+        try:
+            spans = host_ports(cfg)
+            for name, (a, b) in spans.items():
+                if a > b or a < lb[0] or b > lb[1]:
+                    out.append(f"{SLICE_KEYS[name]} ({a}-{b}) must lie inside LB_PORT_RANGE ({lb[0]}-{lb[1]}), low to high")
+            ordered = sorted(spans.items(), key=lambda kv: kv[1])
+            for (n1, (a1, b1)), (n2, (a2, b2)) in zip(ordered, ordered[1:]):
+                if a2 <= b1:
+                    out.append(f"{SLICE_KEYS[n2]} ({a2}-{b2}) overlaps {SLICE_KEYS[n1]} ({a1}-{b1}): each challenge host needs its own slice")
+        except FinalsError as exc:
+            out.append(f"S4_PORTS: {exc}")
+        except ValueError:
+            bad = [k for k in SLICE_KEYS.values() if cfg.get(k, "").strip()]
+            out.append(f"{bad[0] if bad else 'S4_PORTS'} is not two ports written like 3000-3399")
     if strict and _get(cfg, "CONFIRMED_WITH_ICTS").lower() != "yes":
         out.append("CONFIRMED_WITH_ICTS is not yes: the values have not been confirmed with ICTS, so no firewall is built from them")
     return out
@@ -275,6 +312,8 @@ def render_firewall(cfg: dict, role: str) -> str:
         "type filter hook forward priority -10; policy accept;",
         "ct state established,related accept",
         "ct status dnat jump published",
+        # Participants only ever start connections to a published port. Anything of theirs that is merely routed through this machine is dropped.
+        f"ip saddr {{ {cfg['VLAN2_SUBNET']}, {cfg['VLAN3_SUBNET']} }} drop",
     ])
     out += chain("published", published + ["drop"])
     out += chain("output", [
@@ -282,5 +321,12 @@ def render_firewall(cfg: dict, role: str) -> str:
         'oifname "lo" accept',
         "ct state established,related accept",
     ] + _output(cfg, role))
+    if role == "s3":
+        lb = _get(cfg, "LB_PORT_RANGE")
+        challenge = [cfg["S4_IP"], cfg["S5_IP"], cfg["S6_IP"]]
+        out += chain("lb_dnat", ["type nat hook prerouting priority dstnat;"] + [
+            f"ip daddr {cfg['S3_IP']} tcp dport {a}-{b} dnat ip to {cfg[name + '_IP']}" for name, (a, b) in host_ports(cfg).items()
+        ])
+        out += chain("lb_snat", ["type nat hook postrouting priority srcnat;", f"ip daddr {_fmt(challenge)} tcp dport {lb} snat ip to {cfg['S3_IP']}"])
     out.append("}")
     return "\n".join(out) + "\n"
