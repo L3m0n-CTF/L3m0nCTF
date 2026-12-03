@@ -67,3 +67,13 @@ CVE-2026-86139
 CVE-2026-86140
 CVE-2026-86142
 CVE-2026-86143
+#
+# busybox and OpenSSL in the pinned Redis image (Alpine 3.22.8, 2026-12-03): the repin of the same day moved Redis off the unsupported Alpine 3.21, but the upstream image is still a
+# few days behind Alpine's security archive. CVE-2026-140044 (busybox 1.37.0-r20, fixed in 1.37.0-r21; also reported for ssl_client) is an information disclosure of BusyBox's httpd
+# applet when it runs without a document root: nothing in the Redis container starts httpd (the container runs redis-server and nothing else). CVE-2026-107494 and CVE-2026-124709
+# (libcrypto3 and libssl3 3.5.9-r0, fixed in 3.5.10-r0 and 3.5.9-r2) are denial of service in OpenSSL's QUIC implementation: Redis does not speak QUIC and has no TLS switched on in
+# our stack, it only talks to CTFd over a private internal network. Accepted until the upstream image is rebuilt; then change the digest in compose.base.yml, run the scan, the
+# integration tests and the restore drill, and REMOVE these identifiers.
+CVE-2026-140044
+CVE-2026-107494
+CVE-2026-124709
