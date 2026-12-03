@@ -282,11 +282,14 @@ labels the field "Username" (the record holds one name for a participant). A nam
 **What it checks, and refuses before it writes anything:** the code must be a valid, published participant code (not an organiser's, not a held-back
 one, not withdrawn); the PDF must be a plain one-page PDF of at most 5 MB (no scripts, launch actions, attachments or encryption); nobody else is
 running a correction (a lock file); the design on the server is the one the live site was made with (otherwise every other certificate would have to be
-printed again). Then it builds the whole site twice with the same tools, from the record as it was and as it is now, and refuses unless the only
-difference is this code's page and PDF; the corrected page must find every style and logo it points to on the live site. Only then are the files put
-in place, each written beside the live file and swapped in, and `build.json` is updated for exactly those files. If anything fails after the record was
-changed, the record is put back from the backup made first. Every change is logged (`/etc/l3mon/verify/private/cert-admin.log`: who, when, the old and
-the new name, the PDF's fingerprint) and the database is backed up before it (`.../private/backups/`).
+printed again). Then it builds the whole site twice with the same tools, from copies of the record as it is and as it will be, and refuses unless
+the only difference is this code's page and PDF; the corrected page must find every style and logo it points to on the live site. **The real database is
+changed only after that**, once the new files are built and written beside the live ones (after a backup of the database, `.../private/backups/`);
+then the files are swapped in, one rename each, and `build.json` is updated for exactly those files. So a failure, or a kill, before the swap leaves the
+database and the site exactly as they were. If it is stopped DURING the swap it says `HALF UPDATED`: **run the same command again**, every step can be
+repeated. It uses about 60 MB of memory (the builder streams the PDFs instead of loading them) and asks the kernel to stop it before anything else if the
+machine ever runs out of memory. Every change is logged (`/etc/l3mon/verify/private/cert-admin.log`: who, when, the old and the new name, the PDF's
+fingerprint).
 
 **To undo a change:** run the command again with the old name and the old PDF. (The backups are there if the database itself must go back.)
 

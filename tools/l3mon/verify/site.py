@@ -308,6 +308,23 @@ def _digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _file_digest(path: Path) -> str:
+    """The same sha256 as _digest of the file's bytes, read a megabyte at a time."""
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+class _Reused:
+    """A PDF of the previous build that is carried over unchanged: its bytes are checked in pieces and copied, never held in memory."""
+    __slots__ = ("path", "digest")
+
+    def __init__(self, path: Path, digest: str):
+        self.path, self.digest = path, digest
+
+
 def pdf_path(code: str) -> str:
     """The address of a code's PDF certificate (deploy/nginx/verify/verify.conf serves c/<CODE>.pdf there)."""
     return f"/{code}/certificate.pdf"
@@ -382,9 +399,9 @@ def build(db_path: Path, out: Path, *, sponsors_dir: Path | None = None, base_ur
         old = out / rel
         # an unchanged certificate is not printed again: the previous build's PDF is reused when its input and its bytes are the ones recorded
         if previous.get("certificates", {}).get(c.verify_code) == k and old.is_file():
-            data = old.read_bytes()
-            if previous.get("files", {}).get(rel) == _digest(data):
-                pdfs[c.verify_code] = data
+            digest = _file_digest(old)                  # read in pieces, never whole: 1,249 PDFs are 870 MB
+            if previous.get("files", {}).get(rel) == digest:
+                pdfs[c.verify_code] = _Reused(old, digest)
                 continue
         jobs[c.verify_code] = (certificate.print_page(t, certificate.fill(t, values), f"{CERT[c.category][0]} · L3m0n CTF 2026 · {c.verify_code}"),
                                   c.issue_date)
@@ -429,7 +446,7 @@ def build(db_path: Path, out: Path, *, sponsors_dir: Path | None = None, base_ur
                 lcd="WITHDRAWN", print_button=False, assets=assets, index=False, crawl_html=crawl_html))
     put("robots.txt", "User-agent: *\nAllow: /$\nDisallow: /\n")
     summary = {"schema": 1, "base_url": base_url, "counts": counts, "pages": sum(1 for k in files if k.endswith(".html")),
-               "files": {k: _digest(v) for k, v in sorted(files.items())}}
+               "files": {k: (v.digest if isinstance(v, _Reused) else _digest(v)) for k, v in sorted(files.items())}}
     if pdfs:
         summary["certificates"] = dict(sorted(pdf_keys.items()))
         summary["counts"]["pdf"] = len(pdfs)
@@ -443,7 +460,10 @@ def build(db_path: Path, out: Path, *, sponsors_dir: Path | None = None, base_ur
     for rel, data in files.items():
         path = tmp / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
+        if isinstance(data, _Reused):
+            shutil.copyfile(data.path, path)            # the previous build is still in place here: it is replaced only after this loop
+        else:
+            path.write_bytes(data)
         os.chmod(path, 0o644)
     for d in [tmp, *(p for p in tmp.rglob("*") if p.is_dir())]:
         os.chmod(d, 0o755)

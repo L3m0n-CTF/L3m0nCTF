@@ -141,15 +141,41 @@ CONFEOF
 fi
 
 say "6. the users"
+GROUP_FILE="${GROUP_FILE:-/etc/group}"
+
+in_group() {  # is "$1" named in the member list of $GROUP?
+  getent group "$GROUP" 2>/dev/null | awk -F: -v u="$1" '{ n = split($4, m, ","); for (i = 1; i <= n; i++) if (m[i] == u) f = 1 } END { exit f ? 0 : 1 }'
+}
+
+add_to_group_file() {  # add "$1" to the member list of $GROUP by editing $GROUP_FILE: for an OS Login account that does not exist yet (gpasswd refuses it)
+  local u="$1" f="$GROUP_FILE" tmp
+  grep -q "^${GROUP}:" "$f" || return 1
+  [ -e "$f.before-l3mon-certs" ] || cp -p "$f" "$f.before-l3mon-certs" || return 1      # the first copy is the original: later users do not overwrite it
+  tmp="$(mktemp "$f.XXXXXX")" || return 1
+  awk -F: -v OFS=: -v g="$GROUP" -v u="$u" '
+    $1 == g { n = split($4, m, ","); seen = 0; for (i = 1; i <= n; i++) if (m[i] == u) seen = 1; if (!seen) $4 = ($4 == "" ? u : $4 "," u) }
+    { print }' "$f" > "$tmp" || { rm -f "$tmp"; return 1; }
+  # only if the new file has the same number of lines and names the user in the group, does it replace the real one
+  if [ "$(wc -l < "$tmp")" != "$(wc -l < "$f")" ] || ! awk -F: -v g="$GROUP" -v u="$u" '$1 == g { n = split($4, m, ","); for (i = 1; i <= n; i++) if (m[i] == u) ok = 1 } END { exit ok ? 0 : 1 }' "$tmp"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  chmod --reference="$f" "$tmp" 2>/dev/null || true
+  chown --reference="$f" "$tmp" 2>/dev/null || true
+  mv "$tmp" "$f"
+}
+
 for u in "${USERS[@]}"; do
   if [ "$DRY" = 1 ]; then
     echo "   would add $u to $GROUP"
-  elif getent group "$GROUP" | grep -Eq "(:|,)$u(,|$)"; then
+  elif in_group "$u"; then
     echo "   $u is already in $GROUP"
   elif gpasswd -a "$u" "$GROUP" >/dev/null 2>&1 || usermod -aG "$GROUP" "$u" >/dev/null 2>&1; then
     echo "   $u added to $GROUP"
+  elif add_to_group_file "$u"; then
+    echo "   $u added to $GROUP by listing the name in $GROUP_FILE (the account does not exist yet: the group applies from the first sign-in; the old file is $GROUP_FILE.before-l3mon-certs)"
   else
-    echo "   COULD NOT add $u (the account may not exist yet: the person must have the OS Login role and sign in once). Then run:  sudo gpasswd -a $u $GROUP" >&2
+    echo "   COULD NOT add $u. After the person has signed in once, run:  sudo gpasswd -a $u $GROUP" >&2
   fi
 done
 

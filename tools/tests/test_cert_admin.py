@@ -123,6 +123,30 @@ def test_a_site_build_can_take_its_pdfs_from_a_printer(world):
     assert "/L3M0N26-PAR-BCDFG/certificate.pdf" in (out / "c" / "L3M0N26-PAR-BCDFG.html").read_text(encoding="utf-8")
 
 
+def test_a_rebuild_carries_the_unchanged_pdfs_over_without_loading_them_into_memory(world, monkeypatch):
+    # 1,249 certificates are 870 MB: holding them all made one correction use 930 MB on a server with 1.5 GB free and no swap
+    out = world.tmp / "again2"
+    shutil.copytree(world.live, out)
+    before = tree(out)
+    loaded = []
+    real = Path.read_bytes
+
+    def tracking(self):
+        if self.suffix == ".pdf":
+            loaded.append(self.name)
+        return real(self)
+
+    monkeypatch.setattr(Path, "read_bytes", tracking)
+    site.build(world.tmp / "publishable.sqlite", out, sponsors_dir=Path(world.cfg["SPONSORS"]), base_url=BASE, certificates={"PAR": certificate.load(world.template)},
+               printer=lambda code, html, iso: pytest.fail("nothing should be printed"))
+    monkeypatch.undo()
+    assert loaded == []                                                     # no PDF was read whole
+    after = tree(out)
+    assert {k: v for k, v in after.items() if k.endswith(".pdf")} == {k: v for k, v in before.items() if k.endswith(".pdf")}   # and every one is still there, byte for byte
+    summary = json.loads((out / "build.json").read_text(encoding="utf-8"))
+    assert all(after[k] == v for k, v in summary["files"].items() if k.endswith(".pdf"))                                        # build.json still tells the truth
+
+
 # ------------------------------------------------------------------ rename
 
 def test_a_look_changes_nothing(world):
@@ -363,6 +387,100 @@ def test_find_does_not_take_a_long_text_or_an_empty_one(world):
     for text in ("", "  ", "x" * 80):
         with pytest.raises(admin.AdminError):
             admin.find(world.cfg, text)
+
+
+# ------------------------------------------------------------------ crash safety and re-running
+
+def test_a_failure_before_the_files_are_ready_never_touches_the_real_record_at_all(world):
+    # the real database changes only AFTER the new files are built, checked and staged: a crash or a kill before that leaves it byte for byte as it was
+    Path(world.cfg["SPONSORS"], "sponsors.json").write_text("{this is not json", encoding="utf-8")
+    before = (tree(world.live), sha(world.master))
+    with pytest.raises(admin.AdminError):
+        admin.rename(world.cfg, "L3M0N26-PAR-BCDFG", "Thomas Anderson", new_pdf(world), assume_yes=True)
+    assert (tree(world.live), sha(world.master)) == before
+    assert not Path(world.cfg["BACKUPS"]).exists() and not Path(world.cfg["LOG"]).exists()
+
+
+def test_a_rename_that_stopped_while_swapping_the_files_is_finished_by_running_the_same_command_again(world, monkeypatch):
+    up = new_pdf(world, "the corrected certificate")
+    real, calls = os.replace, {"n": 0}
+
+    def flaky(src, dst, *a, **k):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise OSError("the disk went away")
+        return real(src, dst, *a, **k)
+
+    monkeypatch.setattr(os, "replace", flaky)
+    with pytest.raises(admin.AdminError, match="HALF UPDATED"):
+        admin.rename(world.cfg, "L3M0N26-PAR-BCDFG", "Thomas Anderson", up, assume_yes=True)
+    assert not [p.name for p in world.live.rglob("*") if ".new-" in p.name]          # the files that were not swapped in are not left lying about
+    monkeypatch.undo()
+    admin.rename(world.cfg, "L3M0N26-PAR-BCDFG", "Thomas Anderson", up, assume_yes=True)           # the same command, again
+    after = tree(world.live)
+    assert (world.live / "c" / "L3M0N26-PAR-BCDFG.pdf").read_bytes() == up.read_bytes()
+    assert "Thomas Anderson" in (world.live / "c" / "L3M0N26-PAR-BCDFG.html").read_text(encoding="utf-8")
+    files = json.loads((world.live / "build.json").read_text(encoding="utf-8"))["files"]
+    assert all(after[k] == v for k, v in files.items() if k != "build.json")
+    assert username(world, "L3M0N26-PAR-BCDFG") == "Thomas Anderson"
+    assert [p.name for p in Path(world.cfg["WORK"]).iterdir()] == []
+
+
+def test_a_withdrawal_that_stopped_while_swapping_the_files_is_finished_by_running_the_same_command_again(world, monkeypatch):
+    real, calls = os.replace, {"n": 0}
+
+    def flaky(src, dst, *a, **k):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise OSError("the disk went away")
+        return real(src, dst, *a, **k)
+
+    monkeypatch.setattr(os, "replace", flaky)
+    with pytest.raises(admin.AdminError, match="HALF UPDATED"):
+        admin.withdraw(world.cfg, "L3M0N26-PAR-NPQRS", "asked to be removed", assume_yes=True)
+    monkeypatch.undo()
+    admin.withdraw(world.cfg, "L3M0N26-PAR-NPQRS", "asked to be removed", assume_yes=True)         # already withdrawn in the record: only the files are finished
+    assert not (world.live / "c" / "L3M0N26-PAR-NPQRS.pdf").exists()
+    assert "withdrawn" in (world.live / "c" / "L3M0N26-PAR-NPQRS.html").read_text(encoding="utf-8").lower()
+    after = tree(world.live)
+    files = json.loads((world.live / "build.json").read_text(encoding="utf-8"))["files"]
+    assert set(files) - {"build.json"} == set(after) - {"build.json"} and all(after[k] == v for k, v in files.items() if k != "build.json")
+
+
+def test_withdrawing_a_code_that_is_already_withdrawn_and_already_gone_from_the_site_changes_nothing_more(world):
+    admin.withdraw(world.cfg, "L3M0N26-PAR-NPQRS", "asked to be removed", assume_yes=True)
+    before = (tree(world.live), sha(world.master))
+    admin.withdraw(world.cfg, "L3M0N26-PAR-NPQRS", "asked to be removed", assume_yes=True)
+    assert tree(world.live) == before[0] and sha(world.master) == before[1]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="a dead process can only be recognised on the server's kind of system")
+def test_a_lock_left_by_a_process_that_no_longer_exists_does_not_block_anybody(world):
+    import socket
+    lock = Path(world.cfg["WORK"]) / ".cert-admin.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    lock.write_text(f"somebody, pid 2147483, host {socket.gethostname()}, 2026-11-28T00:00:00Z", encoding="utf-8")
+    admin.rename(world.cfg, "L3M0N26-PAR-BCDFG", "Thomas Anderson", new_pdf(world), assume_yes=True)
+    assert username(world, "L3M0N26-PAR-BCDFG") == "Thomas Anderson" and not lock.exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="a live process can only be recognised on the server's kind of system")
+def test_a_lock_held_by_a_running_process_is_respected(world):
+    import socket
+    lock = Path(world.cfg["WORK"]) / ".cert-admin.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    lock.write_text(f"somebody, pid {os.getpid()}, host {socket.gethostname()}, 2026-11-28T00:00:00Z", encoding="utf-8")
+    with pytest.raises(admin.AdminError, match="running"):
+        admin.rename(world.cfg, "L3M0N26-PAR-BCDFG", "Thomas Anderson", new_pdf(world), assume_yes=True)
+    assert lock.exists()
+
+
+def test_the_process_asks_to_be_the_first_one_the_kernel_stops_when_memory_runs_out(tmp_path):
+    f = tmp_path / "oom_score_adj"
+    f.write_text("0", encoding="utf-8")
+    admin.prefer_to_be_stopped_first(f)
+    assert f.read_text(encoding="utf-8").strip() == "1000"
+    admin.prefer_to_be_stopped_first(tmp_path / "does-not-exist")          # nothing to write to (not Linux): no error
 
 
 # ------------------------------------------------------------------ the self-test run once after the set-up
