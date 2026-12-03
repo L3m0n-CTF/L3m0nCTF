@@ -20,9 +20,11 @@ The plan these scripts serve is six virtual machines on five physical servers:
 | Piece | Where | State |
 |---|---|---|
 | **Survey**: a read-only report of one server (system, size, disks, clock, network, Docker, firewall, ports, reachability) | `finals/survey.sh` | Built and tested |
+| **Settings**: the networks, the six server addresses and the ports, checked for mistakes | `finals/finals.env.example`, `python -m l3mon finals check` | Built and tested |
+| **Firewall**: one set of rules per server, default deny in and out, loaded with a safety timer | `python -m l3mon finals firewall`, `finals/firewall.sh` | Built and tested (nft accepts all six; load, self-revert and confirm tested with real rules) |
 
-The next pieces (settings file and its checker, per-role firewall rules with a safety revert, the network matrix check, the offline bundle,
-the role installers, replication and failover for S1/S2) are planned in the order they are needed; this page grows as each one is added.
+The next pieces (the network matrix check, the offline bundle, the role installers, replication and failover for S1/S2) are planned in the order
+they are needed; this page grows as each one is added.
 
 ## Step 0: survey every server before anything else
 
@@ -54,3 +56,32 @@ What the crew reads from it:
 
 The survey is covered by `tools/tests/test_finals_survey.py`, which checks that the script contains nothing that changes a machine, never prints
 the environment, and produces every section and every summary line on a real Linux system.
+
+## Step 1: write the settings, then build each server's firewall
+
+Copy `finals/finals.env.example` to `finals/finals.env` and put the real values in (the networks and the admin range from ICTS, the six server
+addresses, the ports). The file is read as plain text, never run. Then:
+
+```bash
+cd tools && python -m l3mon finals check ../finals/finals.env       # lists every mistake; refuses example values until CONFIRMED_WITH_ICTS=yes
+```
+
+The check catches overlapping networks, a server outside VLAN 1, two servers with one address, an admin range of `0.0.0.0/0`, and any monitoring port
+inside the participants' range (the usual Grafana port 3000 and Loki port 3100 are inside 3000-3999). The firewall of one server is built from the same file:
+
+```bash
+sudo bash finals/firewall.sh show    --config finals/finals.env --role s3   # print the rules; change nothing
+sudo bash finals/firewall.sh check   --config finals/finals.env --role s3   # nft checks them; nothing is loaded
+sudo bash finals/firewall.sh apply   --config finals/finals.env --role s3   # load them; they remove themselves after 90 seconds
+sudo bash finals/firewall.sh confirm --role s3                              # from a NEW SSH session that still works: keep them, also after a reboot
+sudo bash finals/firewall.sh revert                                         # remove them now
+```
+
+The rules sit in their own table, `inet l3mon_finals`; nothing is flushed, so Docker's rules keep working. Everything is dropped unless allowed, in
+both directions. Participants (VLAN 2 and 3) reach HTTPS on S1/S2 and the 3000-3999 range on S3 only; the challenge hosts accept that range from S3 only;
+SSH comes from the admin range only; the database port is open to the other website server only; outbound is replies, the time server, logs to S3
+and the named peers. Docker's published ports are matched by their original destination in the forward hook, because they are rewritten before the
+input hook sees them.
+
+Run `apply` on a server only when a second way in exists (a console, or a second SSH session that you open before the timer ends). The timer is the
+net, not the plan.
