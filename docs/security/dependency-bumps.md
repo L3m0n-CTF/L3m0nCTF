@@ -124,6 +124,8 @@ The reviewed identifiers are in [`deploy/compose/accepted-advisories.txt`](../..
 
 **2026-11-28:** the scan of the platform image found one more fixable HIGH advisory in its Debian layer, **zstd CVE-2026-124851** (information disclosure through uninitialised memory; `libzstd1` 1.5.4+dfsg2-5, fixed in 1.5.4+dfsg2-5+deb12u1). It is not accepted but fixed: `libzstd1` is added to the packages upgraded in `docker/ctfd/Dockerfile`, and `verify-image.sh` checks the minimum version. The CI job `image` had been red on this one finding since the morning of the qualifiers; it was left until the event was over so that no image was rebuilt while players were on the platform.
 
+**2026-12-03:** two more fixable HIGH advisories appeared in the scans. **zlib CVE-2026-85091** (heap buffer overflow in `gz_vacate()`; `zlib1g` 1:1.2.13.dfsg-1, fixed in 1:1.2.13.dfsg-1+deb12u1) is fixed the same way as the others: `zlib1g` is added to the packages upgraded in `docker/ctfd/Dockerfile` and `verify-image.sh` checks the minimum version. **busybox CVE-2026-140044** was in the pinned `redis:7-alpine` image (Alpine 3.21, busybox 1.37.0-r14); the pin in `deploy/compose/compose.base.yml` now points to the rebuilt image of the same Redis release (7.4.12) on Alpine 3.22, which is still supported.
+
 ## How to repeat this
 
 ```bash
