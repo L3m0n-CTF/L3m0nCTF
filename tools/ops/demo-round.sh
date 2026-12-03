@@ -86,8 +86,9 @@ case "$ACTION" in
     g compute instances start "$CHAL" --zone="$ZONE" --quiet
     echo "waiting for the challenge host's stack to answer ..."
     for _ in $(seq 1 30); do
-      out="$(on_vm "$CHAL" 'sudo docker ps --format "{{.Names}} {{.Status}}" | tr "\n" ";"' 2>/dev/null | tail -1 || true)"
-      if grep -q "l3mon-challenge-host-agent-1 Up" <<<"$out" && grep -q "l3mon-challenge-host-router-1 Up" <<<"$out"; then
+      # asked by compose service (the label), so it does not matter what the host's compose project is called
+      out="$(on_vm "$CHAL" 'sudo docker ps --format "{{.Label \"com.docker.compose.service\"}} {{.Status}}" | tr "\n" ";"' 2>/dev/null | tail -1 || true)"
+      if grep -qE "(^|;)agent Up" <<<"$out" && grep -qE "(^|;)router Up" <<<"$out"; then
         echo "up: $out"
         on_vm "$CHAL" 'sleep 4; sudo curl -s -H "Authorization: Bearer $(sudo cat /etc/l3mon/secrets/INSTANCER_TOKEN)" http://10.10.0.3:8300/v1/capacity; echo' | tail -1
         exit 0

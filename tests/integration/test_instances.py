@@ -322,9 +322,9 @@ def test_instances_end_to_end_lifecycle(world):
         assert 0 < data["expires_in"] <= 15 * 60 + 5, data  # the start answer: at most the 15-minute ceiling
 
         # 10. Restart Instancer and Router - test recovery from labels
-        subprocess.run(["docker", "restart", "l3mon-instancer-1"], check=True)
+        subprocess.run(["docker", "restart", t.container_name("instancer")], check=True)
         time.sleep(2)
-        subprocess.run(["docker", "restart", "l3mon-router-1"], check=True)
+        subprocess.run(["docker", "restart", t.container_name("router")], check=True)
         time.sleep(4)
 
         # Confirm router still serves the instance after restart
@@ -445,7 +445,7 @@ def test_router_survives_hostile_traffic(world):
 
         # 6. Verify router memory remains bounded (configured memory limit is 256MB)
         stats_out = subprocess.run(
-            ["docker", "inspect", "l3mon-router-1", "--format", "{{.HostConfig.Memory}}"],
+            ["docker", "inspect", t.container_name("router"), "--format", "{{.HostConfig.Memory}}"],
             capture_output=True, text=True, check=True
         )
         assert int(stats_out.stdout.strip()) == 256 * 1024 * 1024

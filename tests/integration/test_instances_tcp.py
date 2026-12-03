@@ -169,9 +169,9 @@ def test_tcp_instance_end_to_end_lifecycle(world):
         assert renew_resp["success"] is False and renew_resp["error"] == "renew_limit"
 
         # 10. Restart Instancer and Router to verify TCP route recovery from labels
-        subprocess.run(["docker", "restart", "l3mon-instancer-1"], check=True)
+        subprocess.run(["docker", "restart", t.container_name("instancer")], check=True)
         time.sleep(2)
-        subprocess.run(["docker", "restart", "l3mon-router-1"], check=True)
+        subprocess.run(["docker", "restart", t.container_name("router")], check=True)
         time.sleep(4)
 
         # Connect again after restart -> TCP route recovered

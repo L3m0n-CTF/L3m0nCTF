@@ -141,8 +141,7 @@ def test_ops_restore_pitr_drill(tmp_path):
 
     # Step 5: Destroy platform completely
     t.compose("down", "-v", timeout=300)
-    volumes = subprocess.run(["docker", "volume", "ls", "--format", "{{.Name}}"], capture_output=True, text=True).stdout
-    assert "l3mon_dbdata" not in volumes
+    assert not t.volume_names("dbdata"), "down -v must remove the database volume"
 
     # Bring up fresh stack with ops overlay
     env = {**os.environ, "L3MON_OVERLAYS": "ops"}

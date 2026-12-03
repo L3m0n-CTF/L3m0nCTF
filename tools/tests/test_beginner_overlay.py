@@ -106,7 +106,7 @@ def test_the_beginner_container_has_no_port_no_way_out_and_no_privilege():
 @needs_docker
 def test_the_private_network_has_no_way_to_the_internet_and_nginx_joins_it():
     cfg = render(GOOD)
-    assert cfg["networks"]["beginner"]["internal"] is True and cfg["networks"]["beginner"]["name"] == "l3mon_beginner"
+    assert cfg["networks"]["beginner"]["internal"] is True and cfg["networks"]["beginner"]["name"] == f"{cfg['name']}_beginner"  # named after the project, not fixed
     nginx = cfg["services"]["nginx"]
     assert set(nginx["networks"]) >= {"edge", "beginner"}
     mounts = {v["target"]: v for v in nginx["volumes"]}

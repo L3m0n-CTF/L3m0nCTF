@@ -37,6 +37,7 @@ Then open <http://localhost:8080/>. It sends you to the sign-in page.
 | Restart one service | `tools/compose.sh restart ctfd` |
 | **Wipe everything** (data included) and start clean | `tools/compose.sh down -v`, then `tools/compose.sh up -d --wait` |
 | Use another port | `DEV_PORT=9090 tools/compose.sh up -d --wait` |
+| Run a second copy next to the first, or under your own project name | `COMPOSE_PROJECT_NAME=mycopy DEV_PORT=9091 tools/compose.sh up -d --wait`: containers, networks and volumes are named after the project (`mycopy-ctfd-1`, `mycopy_edge`, ...), and nothing in the compose files, the tools or the tests names them by hand, so the whole platform and its checks work under any name. `tools/compose-names.sh` (sourced by the tools) finds an object by its compose label if a script of yours needs one |
 | Add a piece that brings its own services (the instancer, the operations stack, ...) | `L3MON_OVERLAYS=instancer,ops tools/compose.sh up -d --wait`: each name adds `deploy/compose/compose.<name>.yml` after the environment's own file, in the order given (a bad name or a missing file stops with a message) |
 | Run a command inside the platform with its real settings | `tools/compose.sh exec ctfd l3mon-run /opt/venv/bin/python -c "print('hi')"` |
 | Back up (database and uploads) | `tools/backup.sh` (writes `backups/<timestamp>/`, readable by you only; git ignores it) |

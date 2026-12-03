@@ -108,7 +108,8 @@ services:
       INSTANCER_MAX_CONCURRENT_STARTS: "${INSTANCER_MAX_CONCURRENT_STARTS:-8}"
       INSTANCER_START_WAIT_SECONDS: "${INSTANCER_START_WAIT_SECONDS:-35}"
       INSTANCER_MEM_OVERCOMMIT: "${INSTANCER_MEM_OVERCOMMIT:-1}"
-      ROUTER_CONTAINER_NAME: l3mon-challenge-host-router-1
+      # the router container of THIS project, whatever the project is called (a compose project name other than the file's own, COMPOSE_PROJECT_NAME or -p, renames its containers)
+      ROUTER_CONTAINER_NAME: "${COMPOSE_PROJECT_NAME:-l3mon-challenge-host}-router-1"
       INSTANCER_INSTANCE_POOL: "${INSTANCER_INSTANCE_POOL:-10.200.0.0/16}"
       INSTANCER_POOL_SUBNET_SIZE: "${INSTANCER_POOL_SUBNET_SIZE:-28}"
     networks:
@@ -155,7 +156,6 @@ services:
 
 networks:
   challenge_net:
-    name: l3mon_challenge_net
     driver: bridge
 
 secrets:
