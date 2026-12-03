@@ -72,19 +72,23 @@ IS_ROOT=0
 HOST="$(uname -n 2>/dev/null || echo unknown)"
 NOW_UTC="$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo unknown)"
 
-# The report file: created private, because it names addresses and ports.
+# The report file: always a NEW file, private to the user (mode 600), because it names addresses and ports. This script is
+# usually run as root, so it never overwrites an existing file and never follows a link: a path that already exists (or is a
+# link, even a dangling one) is refused, and the file is opened once, with noclobber, so that nothing can be swapped in.
 if [ -z "$OUT" ]; then
   OUT="./l3mon-survey-${HOST}-$(date -u '+%Y%m%d-%H%M%S' 2>/dev/null || echo now).txt"
 fi
-umask 077
-if ! : > "$OUT" 2>/dev/null; then
-  OUT="${TMPDIR:-/tmp}/l3mon-survey-${HOST}-$$.txt"
-  if ! : > "$OUT" 2>/dev/null; then
-    echo "survey.sh: cannot write a report file (tried the current folder and ${TMPDIR:-/tmp})" >&2
-    exit 1
-  fi
+if [ -e "$OUT" ] || [ -L "$OUT" ]; then
+  echo "survey.sh: $OUT already exists; choose another name with --out (the survey never overwrites a file)" >&2
+  exit 1
 fi
-chmod 600 "$OUT" 2>/dev/null
+umask 077
+set -C
+if ! { exec 9>"$OUT"; } 2>/dev/null; then
+  echo "survey.sh: cannot create $OUT here; choose another place with --out" >&2
+  exit 1
+fi
+set +C
 
 section() { printf '\n== %s ==\n' "$1"; }
 kv() { printf '%s: %s\n' "$1" "$2"; }
@@ -352,7 +356,8 @@ main() {
   kv "internet" "$F_internet"
 }
 
-main 2>&1 | tee "$OUT"
+main 2>&1 | tee /dev/fd/9
+exec 9>&-
 echo
 echo "Report saved to: $OUT (readable by you only). Send this file to the team, or paste the screen."
 exit 0

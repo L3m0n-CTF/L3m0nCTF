@@ -39,7 +39,8 @@ bash survey.sh --no-probe                 # do not test the internet; only the p
 ```
 
 It prints the report on the screen and saves it as `l3mon-survey-<hostname>-<time>.txt` in the current folder (`--out FILE` chooses another
-place). Send the file back, or paste the screen; the last block, `== SUMMARY ==`, is one `key: value` line per fact.
+place). The report is always a new file: the survey refuses a path that already exists and never follows a link, because it is usually run as
+root. Send the file back, or paste the screen; the last block, `== SUMMARY ==`, is one `key: value` line per fact.
 
 What the crew reads from it:
 

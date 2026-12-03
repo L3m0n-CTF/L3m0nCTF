@@ -141,6 +141,44 @@ def test_a_docker_that_cannot_be_reached_is_reported_plainly(tmp_path):
 
 
 @linux_only
+def test_an_existing_report_file_is_never_overwritten(tmp_path):
+    out = tmp_path / "mine.txt"
+    out.write_text("keep me", encoding="utf-8")
+    r = subprocess.run(["bash", str(SCRIPT), "--no-probe", "--out", str(out)], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 1
+    assert "already exists" in r.stderr
+    assert out.read_text(encoding="utf-8") == "keep me"
+
+
+@linux_only
+@pytest.mark.parametrize("target_exists", [True, False], ids=["link-to-a-file", "dangling-link"])
+def test_a_symbolic_link_is_never_followed_when_the_report_is_created(tmp_path, target_exists):
+    """The survey is usually run as root. A planted link at the report path must not turn it into an overwrite of another file."""
+    target = tmp_path / "victim.txt"
+    if target_exists:
+        target.write_text("important", encoding="utf-8")
+    link = tmp_path / "report.txt"
+    link.symlink_to(target)
+    r = subprocess.run(["bash", str(SCRIPT), "--no-probe", "--out", str(link)], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 1
+    assert "already exists" in r.stderr
+    if target_exists:
+        assert target.read_text(encoding="utf-8") == "important"
+    else:
+        assert not target.exists(), "the link must not have been used to create the target"
+
+
+@linux_only
+def test_the_default_report_is_a_new_private_file_in_the_current_folder(tmp_path):
+    r = subprocess.run(["bash", str(SCRIPT), "--no-probe"], capture_output=True, text=True, timeout=120, cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+    made = sorted(tmp_path.glob("l3mon-survey-*.txt"))
+    assert len(made) == 1
+    assert stat.S_IMODE(made[0].stat().st_mode) == 0o600
+    assert "== SUMMARY ==" in made[0].read_text(encoding="utf-8", errors="replace")
+
+
+@linux_only
 def test_an_unknown_option_is_refused_with_the_usage(tmp_path):
     r = subprocess.run(["bash", str(SCRIPT), "--delete-everything"], capture_output=True, text=True, timeout=60)
     assert r.returncode == 2
