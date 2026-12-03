@@ -7,12 +7,12 @@
 Run through tools/run-ctfd-tests.sh:
     tools/run-ctfd-tests.sh l3mon/ctfd:dev -- -q -p no:randomly -p no:cacheprovider /l3mon_tests/l3mon_release
 """
-import calendar
 import datetime
 import json
 
 import pytest
 from freezegun import freeze_time
+from l3mon_testday import DAY, epoch
 
 from CTFd.models import Challenges, Notifications, db
 from CTFd.plugins.l3mon_core.models import Audit, Channel, Programme
@@ -23,10 +23,11 @@ from tests.helpers import create_ctfd, destroy_ctfd, gen_challenge, login_as_use
 
 RELEASE = "/api/v1/l3mon/admin/release"
 PROGRAMMES = "/api/v1/l3mon/admin/programmes"
-T_START = calendar.timegm(datetime.datetime(2026, 11, 28, 3, 30, 0).timetuple())
+T_START = epoch(3, 30)  # 09:00 IST on the made-up day of the round (tests/support/l3mon_testday.py)
 T_END = T_START + 24 * 3600
 T_LIVE = T_START + 3600  # 10:00 IST
 T_LATER = T_LIVE + 2 * 3600  # 12:00 IST
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")  # as the platform writes them, whatever the locale
 
 
 def clock(t):
@@ -157,7 +158,7 @@ def test_the_view_shows_every_channel_and_programme_with_what_players_see_right_
         alpha, beta, gamma = street["programmes"]
         assert (alpha["slug"], alpha["name"], alpha["state"], alpha["on_air"], alpha["visible"]) == ("alpha", "alpha", "released", True, True)
         assert (beta["state"], beta["at"], beta["on_air"], beta["visible"]) == ("scheduled", T_LATER, False, False)
-        assert beta["at_ist"] == "28 Nov 2026, 12:00 IST"
+        assert beta["at_ist"] == f"{DAY.day} {MONTHS[DAY.month - 1]} {DAY.year}, 12:00 IST"
         assert (gamma["state"], gamma["at"], gamma["on_air"]) == ("withheld", None, False)
         assert data["counts"] == {"channels": 2, "programmes": 4, "on_air": 1, "coming": 3}
         assert [l["id"] for l in data["loose"]] == [Challenges.query.filter_by(name="loose").first().id]

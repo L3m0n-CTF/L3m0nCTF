@@ -18,6 +18,7 @@ import json
 import os
 import re
 import secrets as pysecrets
+import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -122,7 +123,17 @@ def test_player_without_studio_can_access_settings():
     assert uname in body
 
 
-def test_studio_captain_details_update_and_handover():
+@pytest.fixture
+def renames_open():
+    """A captain may rename the studio until the round starts (the setting l3mon_rename_locked_from; its default is the start of the qualifiers, 28 Nov 2026).
+    The stack under test runs on whatever day the test is run, so the rule is opened for the test and put back afterwards."""
+    status, out = admin("PATCH", "/api/v1/configs", {"l3mon_rename_locked_from": str(int(time.time()) + 24 * 3600)})
+    assert status == 200, out
+    yield
+    admin("PATCH", "/api/v1/configs", {"l3mon_rename_locked_from": None})
+
+
+def test_studio_captain_details_update_and_handover(renames_open):
     uname1 = f"u_cap1_{pysecrets.token_hex(4)}"
     uid1, pwd1 = make_player(uname1)
     s1 = login_player(uname1, pwd1)

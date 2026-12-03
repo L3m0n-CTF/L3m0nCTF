@@ -10,6 +10,7 @@ import time
 from unittest import mock
 
 from freezegun import freeze_time
+from l3mon_testday import at as day_at
 from sqlalchemy import event
 
 from CTFd.cache import cache
@@ -22,7 +23,7 @@ from tests.helpers import create_ctfd, destroy_ctfd, gen_challenge, login_as_use
 
 
 def at(hour, minute=0):
-    return datetime.datetime(2026, 11, 28, hour, minute, 0)
+    return day_at(hour, minute)
 
 
 def epoch(moment):

@@ -13,6 +13,7 @@ import pytest
 from CTFd.models import Solves, Teams, Users, db
 from CTFd.plugins.l3mon_core.models import Activity, Removal
 from CTFd.utils import set_config
+from l3mon_testday import epoch
 from tests.helpers import create_ctfd, destroy_ctfd, gen_challenge, gen_solve, gen_team, login_as_user
 
 # the session keys the studio page reads (plugins/l3mon_theme/pages/team_settings.py); the module cannot be imported before an app exists
@@ -49,6 +50,8 @@ def invite_code(world):
 def world():
     app = create_ctfd(enable_plugins=True, ctf_theme="l3mon", user_mode="teams")  # the l3mon theme, as in production: its 403 page carries the refusal wording
     with app.app_context():
+        # a captain may rename the studio until the round starts (setting l3mon_rename_locked_from, default: the qualifiers of 28 Nov 2026); here the round starts on the made-up day, after the real clock
+        set_config("l3mon_rename_locked_from", str(epoch(4, 30)))
         w = World()
         w.app = app
         team = gen_team(db, name="Alpha", email="alpha@example.com", member_count=4)
