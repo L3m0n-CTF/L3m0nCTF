@@ -5,7 +5,7 @@
 #   docker exec -i "$(l3mon_container db)" mariadb ...
 #
 # Nothing here assumes the project is called "l3mon". Docker compose names what it creates after the project (COMPOSE_PROJECT_NAME, `-p`, or the file's own
-# `name:`), so `l3mon-db-1` is only the name under the default project. But compose also labels every object with its project and with the service, network or
+# `name:`), so a name like `<project>-db-1` is only the name under one project. But compose also labels every object with its project and with the service, network or
 # volume key it came from, and that never changes: the object is found by those labels.
 #
 #   l3mon_container SERVICE   the name of the project's container for that service        (SERVICE as written under `services:`)
