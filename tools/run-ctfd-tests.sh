@@ -67,10 +67,11 @@ docker run --rm --user root "${mounts[@]}" "${envs[@]}" --entrypoint bash "$imag
   ${pip_overrides}
   /opt/venv/bin/pip install --no-cache-dir -q pytest==8.4.2 pytest-xdist==3.8.0 moto==4.1.11 Faker==4.1.0 psycopg2-binary==2.9.6 coverage==7.10.7
   if [ -n \"\$FAKETIME_DAYS\" ]; then
-    # move the real clock of every process in this container (an offset, so the xdist workers agree); installed last, so that pip and apt run on the true clock
+    # move the real clock of every process in this container (an offset, so the xdist workers agree); installed last, so that pip and apt run on the true clock.
+    # The monotonic clock carries no date and is left alone: moved, it makes thread timeouts (the readyz tests) misbehave.
     apt-get update -qq >/dev/null && apt-get install -y -qq faketime >/dev/null
     export LD_PRELOAD=\$(ls /usr/lib/*/faketime/libfaketime.so.1 | head -1)
-    export FAKETIME=\"\$( [ \"\$FAKETIME_DAYS\" -ge 0 ] && echo +\$FAKETIME_DAYS || echo \$FAKETIME_DAYS )d\" FAKETIME_NO_CACHE=1
+    export FAKETIME=\"\$( [ \"\$FAKETIME_DAYS\" -ge 0 ] && echo +\$FAKETIME_DAYS || echo \$FAKETIME_DAYS )d\" FAKETIME_NO_CACHE=1 FAKETIME_DONT_FAKE_MONOTONIC=1
     echo \"the real clock of this run is moved by \$FAKETIME_DAYS days: now it is \$(date -u)\"
   fi
   cd /opt/CTFd
