@@ -67,6 +67,7 @@ def test_the_platform_manages_the_challenge_hosts_and_the_load_balancer_reaches_
     c = cfg()
     for ip in (c["S4_IP"], c["S5_IP"], c["S6_IP"]):
         assert expect("s1", ip, int(c["AGENT_PORT"])) == "through"
+        assert expect("s2", ip, int(c["AGENT_PORT"])) == "through", "the standby must be able to manage the challenge hosts after it takes over"
         assert expect("s1", ip, 3000) == "blocked", "S1 does not use the participants' port range"
         assert expect("s3", ip, 3000) == "through"
         assert expect("s3", ip, 3999) == "through"

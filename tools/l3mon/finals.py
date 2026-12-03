@@ -159,7 +159,7 @@ def _services(cfg: dict, role: str) -> list[tuple[str, str, list[str]]]:
         svc.append(("tcp", _get(cfg, "PROMETHEUS_PORT"), admin))
     if role in ("s4", "s5", "s6"):
         svc.append(("tcp", lb, [ip["s3"]]))
-        svc.append(("tcp", f"{{ {_get(cfg, 'AGENT_PORT')}, {_get(cfg, 'ROUTER_PORT')} }}", [ip["s1"], ip["s3"]]))
+        svc.append(("tcp", f"{{ {_get(cfg, 'AGENT_PORT')}, {_get(cfg, 'ROUTER_PORT')} }}", [ip["s1"], ip["s2"], ip["s3"]]))
     if role != "s3":
         svc.append(("tcp", _get(cfg, "NODE_EXPORTER_PORT"), [ip["s3"]]))
     return svc
