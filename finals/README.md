@@ -15,6 +15,8 @@ The plan these scripts serve is six virtual machines on five physical servers:
 | S5 challenges (copy) | The same images as S4, for capacity and failover |
 | S6 heavy challenges | The challenges that need a lot of memory (blockchain and the like) |
 
+What the platform needs from the network, in a form that can be sent to the campus network team and ticked off: [network-requirements.md](network-requirements.md).
+
 ## What exists today
 
 | Piece | Where | State |
