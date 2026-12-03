@@ -72,7 +72,7 @@ def test_a_run_writes_a_private_report_with_every_section_and_a_summary(tmp_path
     assert "== SUMMARY ==" in r.stdout, "the report must also be shown on the screen"
     for section in ["SYSTEM", "CPU AND MEMORY", "DISKS", "CLOCK", "NETWORK", "SOFTWARE", "DOCKER", "FIREWALL", "LISTENING PORTS", "KERNEL SETTINGS", "REACHABILITY", "SUMMARY"]:
         assert f"== {section} ==" in text, f"missing section {section}"
-    for key in ["hostname", "os", "kernel", "vcpu", "ram_mb", "swap_mb", "root_free_gb", "docker", "compose", "python3", "git", "clock_synced", "addresses", "default_gateway", "sudo_without_password", "internet"]:
+    for key in ["hostname", "os", "kernel", "vcpu", "ram_mb", "swap_mb", "root_free_gb", "docker", "docker_image_store", "compose", "python3", "git", "clock_synced", "addresses", "default_gateway", "sudo_without_password", "internet"]:
         assert re.search(rf"^{key}: ", text, re.M), f"summary line missing: {key}"
     assert "hunter2-must-not-appear" not in text and "also-must-not-appear" not in text
 
@@ -116,6 +116,7 @@ case "$*" in
   "version --format {{.Server.Version}}") echo 27.1.1 ;;
   "compose version --short") echo 2.29.0 ;;
   "info --format {{.DockerRootDir}}") echo /var/lib/docker ;;
+  "info --format {{.DriverStatus}}") echo "[[driver-type io.containerd.snapshotter.v1]]" ;;
   "--version") echo "Docker version 27.1.1, build abc" ;;
 esac
 exit 0
@@ -126,6 +127,21 @@ exit 0
     facts = _summary(out)
     assert facts["docker"] == "27.1.1"
     assert facts["compose"] == "2.29.0"
+    assert facts["docker_image_store"] == "containerd", "images loaded from a bundle keep their digest identity only with the containerd store"
+
+
+@linux_only
+def test_a_classic_image_store_is_named_in_the_summary(tmp_path):
+    env = _fake_docker(tmp_path, '''
+case "$*" in
+  "version --format {{.Server.Version}}") echo 27.1.1 ;;
+  "info --format {{.DriverStatus}}") echo "[[Backing Filesystem extfs] [Supports d_type true]]" ;;
+esac
+exit 0
+''')
+    out = tmp_path / "r.txt"
+    assert subprocess.run(["bash", str(SCRIPT), "--no-probe", "--out", str(out)], capture_output=True, text=True, env=env, timeout=120).returncode == 0
+    assert _summary(out)["docker_image_store"].startswith("classic")
 
 
 @linux_only

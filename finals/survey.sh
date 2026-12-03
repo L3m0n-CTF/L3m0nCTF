@@ -154,6 +154,14 @@ collect() {
       F_docker_root="$(timeout 15 docker info --format '{{.DockerRootDir}}' 2>/dev/null | head -n 1)"
     fi
   fi
+  F_image_store="unknown"
+  if have docker && [ "$F_docker" != "not installed" ] && [ "${F_docker#client only}" = "$F_docker" ]; then
+    if timeout 15 docker info --format '{{.DriverStatus}}' 2>/dev/null | grep -q 'io.containerd.snapshotter.v1'; then
+      F_image_store="containerd"
+    else
+      F_image_store="classic (a bundle's images lose their name@sha256 identity here: switch on the containerd image store)"
+    fi
+  fi
   F_docker_free_gb="unknown"
   if [ -n "$F_docker_root" ] && [ -d "$F_docker_root" ]; then
     F_docker_free_gb="$(df -Pk "$F_docker_root" 2>/dev/null | awk 'NR==2 {printf "%d", $4/1048576}') (in $F_docker_root)"
@@ -349,6 +357,7 @@ main() {
   kv "docker_data_free_gb" "$F_docker_free_gb"
   kv "docker" "$F_docker"
   kv "compose" "$F_compose"
+  kv "docker_image_store" "$F_image_store"
   kv "python3" "$F_python3"
   kv "git" "$F_git"
   kv "clock_synced" "$F_clock_synced"

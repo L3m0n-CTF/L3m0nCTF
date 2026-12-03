@@ -23,10 +23,11 @@ What the platform needs from the network, in a form that can be sent to the camp
 |---|---|---|
 | **Survey**: a read-only report of one server (system, size, disks, clock, network, Docker, firewall, ports, reachability) | `finals/survey.sh` | Built and tested |
 | **Settings**: the networks, the six server addresses and the ports, checked for mistakes | `finals/finals.env.example`, `python -m l3mon finals check` | Built and tested |
+| **Offline bundle**: every image in one folder, checksummed, loaded and verified on each server | `finals/bundle/make-bundle.sh`, `finals/bundle/load-bundle.sh` | Built and tested (round trip with a real image, loaded and run with no network) |
 | **Firewall**: one set of rules per server, default deny in and out, loaded with a safety timer | `python -m l3mon finals firewall`, `finals/firewall.sh` | Built and tested (nft accepts all six; load, self-revert and confirm tested with real rules) |
 | **Network matrix**: what each source must and must not reach, probed from the machine itself | `python -m l3mon finals matrix`, `finals/network-check.sh` | Built and tested |
 
-The next pieces (the offline bundle, the role installers, replication and failover for S1/S2) are planned in the order
+The next pieces ( the role installers, replication and failover for S1/S2) are planned in the order
 they are needed; this page grows as each one is added.
 
 ## Step 0: survey every server before anything else
@@ -107,3 +108,24 @@ every server and from one laptop in each participant VLAN before the event, and 
 got through` is a hole; a `FAIL ... expected through got blocked` is something participants or servers will notice.
 
 The standby server S2 serves participants only after it has taken over: set `STANDBY_SERVES=yes` in `finals.env` and re-apply S2's firewall at that moment.
+
+## Step 3: carry the images (the servers have no internet)
+
+On the crew laptop (Docker, internet): build the three images made from this repository once, then collect everything.
+
+```bash
+tools/compose.sh build                                                      # l3mon/ctfd, l3mon/instancer and l3mon/instance-router
+bash finals/bundle/make-bundle.sh --out finals-bundle                       # these and every third-party image pinned by digest in deploy/compose
+bash finals/bundle/make-bundle.sh --out finals-bundle --extra REF --extra REF2   # challenge images (pinned by digest) are added with --extra
+```
+
+Copy the folder `finals-bundle` to each server (USB stick, `scp`) and run, inside it:
+
+```bash
+bash load-bundle.sh
+```
+
+It checks the checksums first (and loads nothing if they differ), loads the images and prints `PASS` or `FAIL` for every reference, looked up exactly as
+compose and the instancer ask for it (`name@sha256:...`). The stack and the instancer pin images by digest, and a plain `docker save` / `docker load` keeps that
+identity only when the server's Docker uses the **containerd image store**. The survey tells you (`docker_image_store:`); if it says `classic`, switch it on before
+loading: in `/etc/docker/daemon.json` put `{ "features": { "containerd-snapshotter": true } }` and restart Docker (new Docker releases already default to it).
