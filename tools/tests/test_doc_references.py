@@ -1,7 +1,7 @@
 """The documentation is part of the release: every pointer to a page of it must lead to a page that exists.
 
-A release repository is read by people who never saw how it was built. A comment that says "see docs/x.md" when
-there is no such page, or a link in a page that goes nowhere, is a small lie that costs a reader minutes at the
+A release repository is read by people who never saw how it was built. A comment that points to a page
+that is not there, or a link in a page that goes nowhere, is a small lie that costs a reader minutes at the
 worst moment. These tests keep the pointers honest: they read every tracked text file, find each `docs/...` path
 and each relative Markdown link, and fail on the ones that lead nowhere.
 """
