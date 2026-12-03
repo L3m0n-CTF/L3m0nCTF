@@ -7,7 +7,7 @@ commands (render the settings, reload nginx, restart the platform) are in tools/
 from __future__ import annotations
 
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -229,6 +229,14 @@ def test_the_command_line_and_the_script_have_live(files, capsys):
     from l3mon import cli
 
     event, gate = files
+    # the command line reads the real clock, so the real window in the settings file has to lie ahead of it on whatever day the test runs: not on the day the example names
+    ahead = datetime.now(timezone.utc).replace(second=0, microsecond=0) + timedelta(days=30)
+    event.write_text(
+        event.read_text(encoding="utf-8")
+        .replace("2026-11-28T04:30:00Z", ahead.strftime(rehearsal.FORMAT))
+        .replace("2026-11-28T16:30:00Z", (ahead + timedelta(hours=12)).strftime(rehearsal.FORMAT)),
+        encoding="utf-8",
+    )
     assert cli.main(["rehearsal", "live", "--event", str(event), "--gate", str(gate)]) == 0
     out = capsys.readouterr().out
     assert "Live now" in out and "the real end kept" in out and "open" in out
