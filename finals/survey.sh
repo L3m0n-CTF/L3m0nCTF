@@ -89,6 +89,11 @@ if ! { exec 9>"$OUT"; } 2>/dev/null; then
   exit 1
 fi
 set +C
+# noclobber lets bash open an existing device behind a link without creating it; the report must be a regular file.
+if [ ! -f /dev/fd/9 ]; then
+  echo "survey.sh: $OUT is not a plain file; choose another name with --out" >&2
+  exit 1
+fi
 
 section() { printf '\n== %s ==\n' "$1"; }
 kv() { printf '%s: %s\n' "$1" "$2"; }
