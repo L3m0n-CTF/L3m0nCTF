@@ -18,7 +18,7 @@ DOC_PATH = re.compile(r"(?<![A-Za-z0-9_./-])docs/[A-Za-z0-9_][A-Za-z0-9_./-]*?\.
 # [text](target): the target of an inline Markdown link.
 MD_LINK = re.compile(r"(?<!!)\[[^\]\n]*\]\(([^)\s]+)\)")
 
-# Files that write a made-up docs path on purpose: the hygiene tests build a throwaway tree with a "docs/x.md" in it.
+# Files that write a made-up documentation path on purpose: the hygiene tests build a throwaway tree with one page in it.
 NOT_POINTERS = {"tools/tests/test_hygiene.py"}
 
 TEXT_SUFFIXES = {
