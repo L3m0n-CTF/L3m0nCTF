@@ -1,6 +1,6 @@
 """The sign-in page and the error pages come from the theme, and they behave as the contract says (SP6 slice 1).
 
-Run through tools/run-ctfd-tests.sh with the working-tree theme and plugins mounted (see docs/deploy/theme-slices.md):
+Run through tools/run-ctfd-tests.sh with the working-tree theme and plugins mounted (see tools/run-ctfd-tests.sh):
     env -u MSYS_NO_PATHCONV L3MON_MOUNT_PLUGINS=1 tools/run-ctfd-tests.sh l3mon/ctfd:dev -- -q -p no:randomly -p no:cacheprovider /l3mon_tests/l3mon_theme
 
 Each error page is provoked for real where CTFd can be made to produce that status. A 429 page is only reachable through a route

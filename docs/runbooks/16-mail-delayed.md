@@ -41,4 +41,4 @@ Set `PRIMARY_DAILY_CAP`, `FALLBACK_DAILY_CAP` or `RATE_LIMIT_PER_DAY` in `/etc/l
 - Do not tell players to press Resend repeatedly: it is harmless now (copies are merged), but it does not make the mail come faster.
 
 ## 6. After
-Write what happened (time, which provider, which number) in `docs/deploy/verification-log.md`.
+Write what happened (time, which provider, which number) in the event's incident log.

@@ -1,10 +1,10 @@
 # Putting the platform on `play.l3m0nctf.xyz`: the set-up guide
 
-> **Update 2026-10-18.** The step-by-step version for going live is now [go-live-runbook.md](go-live-runbook.md): it uses the production stack that was built after this guide, and it fixes one order of steps below: **Authenticated Origin Pulls must be switched ON in Cloudflare before the first visitor arrives**, because nginx requires our client certificate from the start (C3 step 4 below says "after Part D"; that is no longer right). Where the two disagree, the runbook is right. This file stays as the longer explanation.
+> **Order matters.** **Authenticated Origin Pulls must be switched ON in Cloudflare before the first visitor arrives**, because nginx requires our client certificate from the start (C3 step 4 below says "after Part D"; that is no longer right).
 
 Written 2026-10-09 for the owner. Plain words. No secrets and no event material are in this file, and none should ever be added.
 
-The landing page (`https://l3m0nctf.xyz`) is already live and has its own guide ([landing-hosting.md](landing-hosting.md)). This guide is for the **platform**: the sign-in, the Channels page, the Guide, the Scoreboard and the crew's pages, which will run at `https://play.l3m0nctf.xyz`.
+The landing page (`https://l3m0nctf.xyz`) is a separate static site. This guide is for the **platform**: the sign-in, the Channels page, the Guide, the Scoreboard and the crew's pages, which will run at `https://play.l3m0nctf.xyz`.
 
 ## 0. Read this first
 
@@ -61,7 +61,7 @@ You cannot approve technical choices; leadership does. These are the questions t
 
 ## 3. Money and the 90-day clock
 
-From [the cost estimate](../research/gcp-cost-estimate.md): about **$190 to $250** for the whole plan if machines are switched off when not needed. The clock of 90 days starts when the Google Cloud trial account is created, so **do the free steps (Part A) first and create the trial account only when a VM is needed** (about late October for a staging rehearsal). That keeps the credit covering 28 to 29 November and the weeks before it.
+The estimate for the whole plan: about **$190 to $250** for the whole plan if machines are switched off when not needed. The clock of 90 days starts when the Google Cloud trial account is created, so **do the free steps (Part A) first and create the trial account only when a VM is needed** (about late October for a staging rehearsal). That keeps the credit covering 28 to 29 November and the weeks before it.
 
 | Machine | When it runs | Rough cost (Mumbai, with margin) |
 |---|---|---|
@@ -460,7 +460,7 @@ tools/compose.sh ps                                  # every service "healthy"
 
 ## D8. The tests that prove it
 
-Run each and write the result in [verification-log.md](verification-log.md):
+Run each and write the result in the event's own log:
 
 | Test | How | Passes when |
 |---|---|---|
@@ -544,4 +544,4 @@ Dates are proposals; the online round is 28 November, 10:00 to 22:00 IST.
 - Cloudflare: [zone-level Authenticated Origin Pulls](https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/set-up/zone-level/), [Origin CA certificates](https://developers.cloudflare.com/ssl/origin-configuration/origin-ca/), [One-time PIN](https://developers.cloudflare.com/cloudflare-one/identity/idp-integration/one-time-pin), [self-hosted applications (Access)](https://developers.cloudflare.com/cloudflare-one/applications/configure-apps/self-hosted-apps)
 - Google Cloud: [free trial](https://cloud.google.com/free), [Docker on Debian](https://docs.docker.com/engine/install/debian/)
 - CTFd: [configuration](https://docs.ctfd.io/docs/deployment/configuration)
-- In this repository: [production-checklist.md](production-checklist.md), [local.md](local.md), [go-live-inputs.md](go-live-inputs.md), [the cost estimate](../research/gcp-cost-estimate.md), [the sign-in research](../research/sign-in-methods.md)
+- In this repository: [production-checklist.md](production-checklist.md), [local.md](local.md)

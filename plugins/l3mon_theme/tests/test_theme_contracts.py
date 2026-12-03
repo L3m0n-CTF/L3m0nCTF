@@ -5,7 +5,7 @@ The theme's pages are generated (ui/theme/l3mon/templates/_*.html, static/*.js).
 whether each address is answered, for the method the page uses: every form (its action and method), every link to an address of ours, and every address a
 script of the theme calls. A page that offers something the server does not answer fails here, not in front of a player.
 
-Run through tools/run-ctfd-tests.sh with the working-tree theme and plugins mounted (see docs/deploy/theme-slices.md).
+Run through tools/run-ctfd-tests.sh with the working-tree theme and plugins mounted (see tools/run-ctfd-tests.sh).
 """
 import re
 from pathlib import Path

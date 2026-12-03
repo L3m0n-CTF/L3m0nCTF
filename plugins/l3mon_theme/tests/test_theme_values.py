@@ -1,6 +1,6 @@
 """The values the theme's pages read (SP6 slice 1): what they hold, that reading them is cheap, and that a failure is quiet and safe.
 
-Run through tools/run-ctfd-tests.sh (see docs/deploy/theme-slices.md). The hook-cost rule has its own file (test_theme_hook_cost.py).
+Run through tools/run-ctfd-tests.sh. The hook-cost rule has its own file (test_theme_hook_cost.py).
 """
 import json
 import logging

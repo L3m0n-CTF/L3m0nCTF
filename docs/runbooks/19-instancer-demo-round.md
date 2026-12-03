@@ -1,6 +1,6 @@
 # Runbook 19: the instancer demo round (sample challenges, through the platform)
 
-Written 22 Nov 2026, from the round that was run that day (`docs/deploy/verification-log.md`, 22 Nov). Use it after any change to the instancer, the router, the platform's instance code or a challenge host, and as a rehearsal before the event. It takes about 30 minutes by hand, 10 of them waiting. It needs the platform VM, the challenge VM and the player gate, and it **closes the player gate** for its length.
+Written 22 Nov 2026, from the round that was run that day. Use it after any change to the instancer, the router, the platform's instance code or a challenge host, and as a rehearsal before the event. It takes about 30 minutes by hand, 10 of them waiting. It needs the platform VM, the challenge VM and the player gate, and it **closes the player gate** for its length.
 
 ## What it touches, and what a player sees
 

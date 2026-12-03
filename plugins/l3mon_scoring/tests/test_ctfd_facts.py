@@ -1,5 +1,5 @@
 """What the scoring design relies on in CTFd 3.8.8, kept as tests. If a CTFd upgrade changes one of these, the design (not only a test)
-needs a second look; the facts were measured with plugins/l3mon_scoring/tests/probe_facts.py (docs/superpowers/plans/2026-10-09-sp3-3-scoring.md).
+needs a second look; the facts were measured with plugins/l3mon_scoring/tests/probe_facts.py.
 
 Run through tools/run-ctfd-tests.sh:
     tools/run-ctfd-tests.sh l3mon/ctfd:dev -- -q -p no:randomly -p no:cacheprovider /l3mon_tests/l3mon_scoring

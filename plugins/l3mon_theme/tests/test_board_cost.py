@@ -7,7 +7,7 @@
 
 Measured cold (caches emptied) and warm, three times each, the cheapest taken, as the board plugin's budget test does.
 
-Run through tools/run-ctfd-tests.sh (see docs/deploy/theme-slices.md):
+Run through tools/run-ctfd-tests.sh:
     env -u MSYS_NO_PATHCONV L3MON_MOUNT_PLUGINS=1 tools/run-ctfd-tests.sh l3mon/ctfd:dev -- -q -p no:randomly -p no:cacheprovider /l3mon_tests/l3mon_theme/test_board_cost.py
 """
 from types import SimpleNamespace

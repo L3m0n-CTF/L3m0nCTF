@@ -2,7 +2,7 @@
 viewer's own list (never another studio's), and opens nothing the board plugin closes (the stock page for everyone else, the event stream, a
 notification by its number).
 
-Run through tools/run-ctfd-tests.sh (see docs/deploy/theme-slices.md):
+Run through tools/run-ctfd-tests.sh:
     env -u MSYS_NO_PATHCONV L3MON_MOUNT_PLUGINS=1 tools/run-ctfd-tests.sh l3mon/ctfd:dev -- -q -p no:randomly -p no:cacheprovider /l3mon_tests/l3mon_theme/test_notifications_page.py
 """
 import datetime

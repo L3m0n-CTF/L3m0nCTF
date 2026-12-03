@@ -1,6 +1,6 @@
 """The theme's pages lead to places that exist (SP6 plumbing): the website's address, the route table, and the links on the sign-in and error pages.
 
-Run through tools/run-ctfd-tests.sh with the working-tree theme and plugins mounted (see docs/deploy/theme-slices.md).
+Run through tools/run-ctfd-tests.sh with the working-tree theme and plugins mounted (see tools/run-ctfd-tests.sh).
 The platform host has no Rules or Privacy page: those are the website's (https://l3m0nctf.xyz/rules/ and /privacy/).
 """
 import logging

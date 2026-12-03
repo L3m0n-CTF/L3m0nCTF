@@ -7,7 +7,7 @@
 2. The registration steps no longer carry a "Back" button (19 November 2026): on step 2 it pointed at `/register/account`, which sends a signed-in person to
    the board and the board sends an unverified person straight back to `/confirm`, so it went nowhere; step 3 had the same dead end.
 
-Run through tools/run-ctfd-tests.sh with the working-tree theme and plugins mounted (see docs/deploy/theme-slices.md).
+Run through tools/run-ctfd-tests.sh with the working-tree theme and plugins mounted (see tools/run-ctfd-tests.sh).
 """
 from pathlib import Path
 
