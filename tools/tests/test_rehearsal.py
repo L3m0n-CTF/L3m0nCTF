@@ -225,9 +225,17 @@ def test_live_refuses_times_it_cannot_read_before_anything_is_written(files):
     assert not event.with_name(event.name + rehearsal.BACKUP_SUFFIX).exists() and gate.read_text(encoding="utf-8") == "default 0;\n"
 
 
-def test_the_command_line_and_the_script_have_live(files, capsys):
+def test_the_command_line_and_the_script_have_live(files, capsys, monkeypatch):
     from l3mon import cli
 
+    class Frozen(datetime):
+        """The command line reads the clock; the example settings describe a real start that has long passed, so the clock is fixed at NOW."""
+
+        @classmethod
+        def now(cls, tz=None):
+            return NOW if tz is None else NOW.astimezone(tz)
+
+    monkeypatch.setattr(rehearsal, "datetime", Frozen)
     event, gate = files
     assert cli.main(["rehearsal", "live", "--event", str(event), "--gate", str(gate)]) == 0
     out = capsys.readouterr().out
