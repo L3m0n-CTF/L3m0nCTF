@@ -11,14 +11,14 @@ This starts the same stack that production will run (CTFd, MariaDB, Redis and ng
 ## From a fresh clone to a working platform
 
 ```bash
-git clone https://github.com/L3m0n-CTF/L3m0nCTF.git && cd L3m0nCTF && git checkout pre-deployment
+git clone https://github.com/L3m0n-CTF/L3m0nCTF.git && cd L3m0nCTF
 (cd tools && python -m l3mon secrets generate --dir ../.secrets \
   && python -m l3mon config render ../config/event.example.toml --out ../deploy/compose/generated)
 docker build -f docker/ctfd/Dockerfile -t l3mon/ctfd:dev .
 tools/compose.sh up -d --wait
 ```
 
-1. Clone and switch to the `pre-deployment` branch.
+1. Clone the repository (its default branch is `pre-deployment`).
 2. Generate **new random secrets** (into `.secrets/`, never committed) and the settings CTFd starts with (into `deploy/compose/generated/`). Nothing is printed. Run it once; it refuses to overwrite existing secrets. A machine set up before a new secret was added (the instancer's, the operations stack's, the CAPTCHA's and Google's) takes just the new ones with `python -m l3mon secrets generate --dir ../.secrets --only-missing` (run in the tools folder): it writes the files that are not there, leaves every existing secret as it is, and makes an empty file for each secret that somebody outside has to give.
 3. Build the platform image (the official CTFd 3.8.8, upgraded libraries, our plugin and theme). About one to two minutes the first time.
 4. Start everything and wait until every container reports healthy (the first start also creates the database, which takes about a minute).

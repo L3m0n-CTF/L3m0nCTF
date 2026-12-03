@@ -54,4 +54,4 @@ CI runs all of these, scans the image and the pinned third-party images, and run
 
 - This repository is public. It never contains flags, challenge sources or solutions, secrets, database dumps or unreleased material; the hygiene scanner checks that on every change. Those live in a private repository.
 - Secrets are generated per machine (`python -m l3mon secrets generate`) and kept in `.secrets/`, which is ignored. Nothing in the repository is a working credential.
-- Every change goes through a pull request. `pre-deployment` receives it first; `main` receives only what has been tested there.
+- Every change goes through a pull request into `pre-deployment`, the default branch. Release tags are cut from it after the checks pass.
