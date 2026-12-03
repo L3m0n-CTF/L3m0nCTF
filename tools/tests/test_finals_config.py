@@ -195,3 +195,14 @@ def test_nft_accepts_the_rendered_rules(role, tmp_path):
     if r.returncode != 0 and "Operation not permitted" in r.stderr:
         pytest.skip("nft needs root rights")
     assert r.returncode == 0, r.stderr
+
+
+@pytest.mark.parametrize("path", ["finals/finals.env", "finals/matrix-s4.txt", "finals/matrix-participant2.txt", "l3mon-survey-s1-20261205-101500.txt", "finals/l3mon-survey-s1-20261205-101500.txt"])
+def test_files_that_hold_real_addresses_can_never_be_committed(path):
+    """A filled-in finals.env, a matrix and a survey report name the real servers; they stay on the machine that made them."""
+    r = subprocess.run(["git", "check-ignore", "-q", path], cwd=ROOT)
+    assert r.returncode == 0, f"{path} is not ignored by git"
+
+
+def test_the_example_settings_file_is_not_ignored():
+    assert subprocess.run(["git", "check-ignore", "-q", "finals/finals.env.example"], cwd=ROOT).returncode == 1

@@ -48,3 +48,8 @@ tests/load/summary.json
 config/local-test.toml
 config/event.toml.before-rehearsal
 config/event.toml
+
+# The finals network: real addresses never go into the repository.
+finals/finals.env
+finals/matrix-*.txt
+l3mon-survey-*.txt
