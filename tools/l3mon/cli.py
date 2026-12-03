@@ -7,7 +7,7 @@ from pathlib import Path
 
 import os
 
-from . import api_rules, config, deploy, hygiene, rehearsal, secrets_gen, story
+from . import api_rules, config, deploy, finals, hygiene, rehearsal, secrets_gen, story
 from .verify import command as verify_command
 
 
@@ -63,6 +63,15 @@ def build_parser() -> argparse.ArgumentParser:
     sb.add_argument("src", help="the story folder (library/*.svg and channels/*.json)")
     sb.add_argument("out", nargs="?", help="where to write the bundles (omit with --check)")
     sb.add_argument("--check", action="store_true", help="only check; write nothing")
+
+    f = sub.add_parser("finals", help="the offline finals network: check its settings file and render each server's firewall (finals/README.md)")
+    fsub = f.add_subparsers(dest="finals_cmd", required=True)
+    fc = fsub.add_parser("check", help="check finals.env; exit 1 when anything is wrong or the values are not confirmed with ICTS")
+    fc.add_argument("file")
+    fc.add_argument("--allow-unconfirmed", action="store_true", help="accept values that are not yet confirmed with ICTS (for trying things out)")
+    ff = fsub.add_parser("firewall", help="print the nftables rules of one server")
+    ff.add_argument("file")
+    ff.add_argument("--role", required=True, help="s1, s2, s3, s4, s5 or s6")
 
     verify_command.add_parser(sub)
     return parser
@@ -124,6 +133,21 @@ def main(argv: list[str] | None = None) -> int:
             print(f.human())
         print(f"{len(findings)} finding(s)")
         return 1 if findings else 0
+
+    if args.cmd == "finals":
+        try:
+            cfg = finals.load(Path(args.file))
+            if args.finals_cmd == "check":
+                found = finals.validate(cfg, strict=not args.allow_unconfirmed)
+                for line in found:
+                    print(f"PROBLEM: {line}")
+                print("The settings are usable." if not found else f"{len(found)} problem(s) to fix before the firewall can be built.")
+                return 1 if found else 0
+            print(finals.render_firewall(cfg, args.role), end="")
+            return 0
+        except (finals.FinalsError, OSError) as exc:
+            print(f"error: {exc}")
+            return 1
 
     if args.cmd == "story":
         return story.main(args.src, args.out, check=args.check)
