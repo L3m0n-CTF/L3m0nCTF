@@ -158,6 +158,7 @@ All of them run on every push in GitHub Actions ([the workflow](../../.github/wo
 
 - **`Missing generated settings`**: run command 2 above.
 - **A container is `unhealthy`**: `tools/compose.sh logs --tail 100 ctfd` (secrets are never logged).
+- **`ctfd` stays unhealthy and the logs say `Access denied for user 'ctfd'`**: the database keeps the passwords of its FIRST start in its volume, and this computer already has a stack from before (volumes `l3mon_dbdata` and `l3mon_uploads`) that was started with other secrets. Either keep the old secrets, or wipe the old data on purpose with `tools/compose.sh down -v` (this deletes that stack's database), then `up` again. To try the repository without touching an old stack, run it under another project name: `COMPOSE_PROJECT_NAME=l3mon_try tools/compose.sh up -d --wait`.
 - **The browser shows an empty page or "connection reset"**: you used an address other than `http://localhost:8080`. CTFd answers only to the hosts it trusts, and nginx drops anything else.
 - **Port 8080 is taken**: `DEV_PORT=9090 tools/compose.sh up -d --wait`.
 - **On Windows, paths like `/opt/venv` are rewritten**: put `MSYS_NO_PATHCONV=1` in front of a `docker run` command that has container paths.
