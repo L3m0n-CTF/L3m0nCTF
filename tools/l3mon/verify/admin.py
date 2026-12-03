@@ -1,0 +1,623 @@
+"""Correct a PUBLISHED participant certificate from the platform VM itself, over SSH, with no laptop of the owner's in between.
+
+    cert-admin find "text"                                     who is this? (username, studio or code; never an organiser's or a held-back code as changeable)
+    cert-admin rename CODE "New Name" --pdf the-new.pdf        the name on the record, the verify page and the PDF (the code and its QR stay valid)
+    cert-admin put-pdf CODE --pdf the-new.pdf                  only the PDF (the name stays)
+    cert-admin withdraw CODE "reason"                          the page says the certificate is withdrawn, the PDF goes
+    cert-admin status                                          what is on the platform and what was done last
+
+The certificate (PDF) is made by the person on his OWN computer and uploaded; nothing is printed here, so the server needs no browser. The command
+changes the private credentials database that lives on this VM (the platform database has no names), builds the page with the same code that built
+the whole site, takes the given PDF instead of printing one, and then CHECKS that the new build differs from what is live in nothing but this code's
+page, this code's PDF and build.json. Only then are those files put in place (each one written beside the live file and swapped in). It stops, and
+changes nothing, when:
+
+  * the code is an organiser's, a held-back one, withdrawn, or not a code of this site; the name or the PDF is not acceptable (a plain one-page PDF
+    without scripts, launch actions, attachments or encryption, 5 MB at most);
+  * another correction is running (a lock file); the server's copy of the design or of the tools is not the one the live site was made with (the new
+    build would then change other certificates: it is refused before a single file is written);
+  * the build fails after the record was changed: the record is then put back from the backup that was made first.
+
+Every change is logged (who, what, old and new, the PDF's fingerprint) and the database is backed up before it. Settings: /etc/l3mon/verify/cert-admin.conf
+(KEY=VALUE lines; the keys are in DEFAULTS below).
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import datetime as dt
+import getpass
+import hashlib
+import json
+import os
+import re
+import shutil
+import sqlite3
+import sys
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import certificate, codes, site, store
+
+CONF_PATH = "/etc/l3mon/verify/cert-admin.conf"
+DEFAULTS = {
+    "MASTER": "/etc/l3mon/verify/private/credentials.sqlite",   # the private database: the only record of the codes
+    "LIVE": "/etc/l3mon/verify/site",                           # the folder nginx serves
+    "TEMPLATE": "/etc/l3mon/verify/private/par-template.svg",  # the design the live site was made with
+    "SPONSORS": "/etc/l3mon/verify/private/sponsors",           # the sponsor folder the live site was made with
+    "WORK": "/var/tmp/l3mon-cert-admin",                        # scratch space, on the same disk as LIVE (hard links are used)
+    "LOG": "/etc/l3mon/verify/private/cert-admin.log",
+    "BACKUPS": "/etc/l3mon/verify/private/backups",
+    "HELD_BACK": "",                                            # codes that are valid in the database but not published (space separated)
+    "BASE_URL": site.BASE_URL,
+}
+MAX_PDF = 5 * 1024 * 1024
+# what a certificate that is served to the public must not carry (best effort on the raw bytes; a PDF that hides these in a compressed stream is
+# the superior's own file, and every upload is logged with its fingerprint)
+_BAD_PDF = (rb"/JavaScript", rb"/JS(?![A-Za-z])", rb"/Launch", rb"/EmbeddedFile", rb"/SubmitForm", rb"/ImportData", rb"/GoToR", rb"/Encrypt", rb"/RichMedia", rb"/XFA")
+_PAGE = re.compile(rb"/Type\s*/Page(?![A-Za-z])")
+
+
+class AdminError(Exception):
+    pass
+
+
+@dataclass
+class Result:
+    applied: bool
+    plan: str
+    code: str = ""
+    changed: list[str] = field(default_factory=list)
+
+
+# ------------------------------------------------------------------ settings, checks
+
+def load_config(path=None) -> dict:
+    path = Path(path or os.environ.get("L3MON_CERT_ADMIN_CONF") or CONF_PATH)
+    cfg = dict(DEFAULTS)
+    if path.is_file():
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            s = line.strip()
+            if not s or s.startswith("#"):
+                continue
+            key, sep, val = s.partition("=")
+            key, val = key.strip(), val.strip()
+            if not sep or key not in DEFAULTS:
+                raise AdminError(f"{path} line {n}: unknown setting {key!r} (known: {', '.join(DEFAULTS)})")
+            if len(val) >= 2 and val[0] == val[-1] and val[0] in "\"'":
+                val = val[1:-1]
+            cfg[key] = val
+    return cfg
+
+
+def clean_name(name: str) -> str:
+    name = name or ""
+    if any(ord(c) < 32 for c in name) or "{" in name or "}" in name:
+        raise AdminError("a name cannot hold a tab, a line break, a control character or braces")
+    name = name.strip()
+    if not name or len(name) > 60:
+        raise AdminError("a name must be 1 to 60 characters")
+    return name
+
+
+def read_pdf(path) -> bytes:
+    p = Path(path)
+    if not p.is_file():
+        raise AdminError(f"no such file: {p}")
+    size = p.stat().st_size
+    if size == 0 or size > MAX_PDF:
+        raise AdminError(f"{p.name}: the PDF must be between 1 byte and {MAX_PDF // 1024 // 1024} MB (this one is {size} bytes)")
+    data = p.read_bytes()
+    if not data.startswith(b"%PDF-"):
+        raise AdminError(f"{p.name} does not start like a PDF")
+    if b"%%EOF" not in data[-2048:]:
+        raise AdminError(f"{p.name} has no end of file mark: the upload may be incomplete")
+    if len(_PAGE.findall(data)) > 1:
+        raise AdminError(f"{p.name} has more than one page: a certificate is one page")
+    for pattern in _BAD_PDF:
+        if re.search(pattern, data):
+            raise AdminError(f"{p.name} holds {pattern.decode().split('(')[0]}: a certificate must be a plain PDF (no scripts, actions, attachments or encryption); save it again as a plain PDF")
+    return data
+
+
+def _held(cfg) -> set[str]:
+    return set(cfg["HELD_BACK"].split())
+
+
+def _ro(cfg) -> sqlite3.Connection:
+    master = Path(cfg["MASTER"])
+    if not master.is_file():
+        raise AdminError(f"no credentials database at {master}")
+    return sqlite3.connect(f"file:{master.as_posix()}?mode=ro", uri=True)
+
+
+def _changeable(cfg, code: str) -> tuple:
+    """The row of a valid, published participant code, or an AdminError saying why not."""
+    if not codes.CODE_RE.match(code or ""):
+        raise AdminError(f"{code!r} is not a certificate code (it reads like L3M0N26-PAR-BKXQT)")
+    conn = _ro(cfg)
+    try:
+        row = conn.execute("select category, status, username, studio_name from credentials where verify_code = ?", (code,)).fetchone()
+    finally:
+        conn.close()
+    if row is None:
+        raise AdminError(f"{code}: no such code in the database")
+    if row[0] != "PAR":
+        raise AdminError(f"{code} is a {row[0]} code: only participant (PAR) certificates are changed here")
+    if code in _held(cfg):
+        raise AdminError(f"{code} is held back and not published: there is nothing live to correct")
+    if row[1] != "valid":
+        raise AdminError(f"{code} is {row[1]}: only a valid certificate can be changed")
+    return row
+
+
+def who_am_i() -> str:
+    return os.environ.get("SUDO_USER") or getpass.getuser()
+
+
+# ------------------------------------------------------------------ looking things up
+
+def find(cfg, text: str) -> list[dict]:
+    text = (text or "").strip()
+    if not text or len(text) > 60:
+        raise AdminError("give 1 to 60 characters of a username, a studio name or a code")
+    needle = text.casefold()
+    conn = _ro(cfg)
+    try:
+        rows = conn.execute("select verify_code, category, status, name, username, studio_name from credentials order by id").fetchall()
+    finally:
+        conn.close()
+    held = _held(cfg)
+    out = []
+    for code, cat, status, name, user, studio in rows:
+        who = name if cat == "ORG" else user
+        if not any(needle in (v or "").casefold() for v in (code, who, studio)):
+            continue
+        note = "held back: not published" if code in held else "organiser: not handled here" if cat == "ORG" else ""
+        out.append({"code": code, "category": cat, "status": status, "name": who, "studio": studio or "", "note": note})
+    return out
+
+
+# ------------------------------------------------------------------ the work
+
+@contextlib.contextmanager
+def _locked(cfg, who: str):
+    root = Path(cfg["WORK"])
+    root.mkdir(parents=True, exist_ok=True)
+    lock = root / ".cert-admin.lock"
+    try:
+        fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o660)
+    except FileExistsError:
+        try:
+            who_else = lock.read_text(encoding="utf-8").strip()
+        except OSError:
+            who_else = "unknown"
+        raise AdminError(f"another correction is running ({who_else}; lock file {lock}). Wait for it. If you are sure nobody is working, delete that file.") from None
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(f"{who}, pid {os.getpid()}, {dt.datetime.now(dt.timezone.utc):%Y-%m-%dT%H:%M:%SZ}")
+    try:
+        yield root
+    finally:
+        with contextlib.suppress(OSError):
+            lock.unlink()
+
+
+def _link_tree(src: Path, dst: Path) -> None:
+    """A copy of the folder made of hard links (no data is copied; the build replaces files by writing new ones, so the originals stay as they are)."""
+    for root, _, files in os.walk(src):
+        rel = Path(root).relative_to(src)
+        (dst / rel).mkdir(parents=True, exist_ok=True)
+        for f in files:
+            s, d = Path(root) / f, dst / rel / f
+            try:
+                os.link(s, d)
+            except OSError:
+                shutil.copy2(s, d)
+
+
+def _backup(cfg, code: str) -> Path:
+    dest = Path(cfg["BACKUPS"])
+    dest.mkdir(parents=True, exist_ok=True)
+    target = dest / f"credentials-{dt.datetime.now(dt.timezone.utc):%Y%m%dT%H%M%SZ}-{code}.sqlite"
+    src = _ro(cfg)
+    try:
+        out = sqlite3.connect(target)
+        try:
+            src.backup(out)
+        finally:
+            out.close()
+    finally:
+        src.close()
+    with contextlib.suppress(OSError):
+        os.chmod(target, 0o660)
+    return target
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _log(cfg, who: str, action: str, code: str, old: str, new: str, pdf_sha: str, backup) -> None:
+    clean = lambda s: re.sub(r"[\t\r\n]+", " ", str(s))  # noqa: E731
+    line = "\t".join(clean(x) for x in (dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), who, action, code, old, "->", new, pdf_sha, backup or "-"))
+    log = Path(cfg["LOG"])
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with open(log, "a", encoding="utf-8") as f:
+        f.write(line + "\n")
+    with contextlib.suppress(OSError):
+        os.chmod(log, 0o660)
+
+
+def _confirm(plan: str, assume_yes: bool) -> bool:
+    if assume_yes:
+        return True
+    print(plan)
+    try:
+        answer = input("Type yes to do it: ").strip().lower()
+    except EOFError:
+        raise AdminError("there is nobody to ask: run it again with --yes to do it, or with --dry-run to only look") from None
+    return answer in ("yes", "y")
+
+
+def _apply(cfg, *, action: str, code: str, mutate, pdf: bytes | None, expect_changed: set[str], expect_removed: set[str], old: str, new: str,
+           who: str, check_page: str | None) -> list[str]:
+    """The whole change, in this order; it raises AdminError (and the record is back as it was) at the first thing that is not as expected."""
+    live = Path(cfg["LIVE"])
+    if not (live / "build.json").is_file():
+        raise AdminError(f"{live} is not a published site (no build.json)")
+    with _locked(cfg, who) as root:
+        run = Path(tempfile.mkdtemp(prefix="run-", dir=root))
+        backup = None
+        installing = False          # true from the first live file on: a failure after that point cannot be undone by the backup
+        master = Path(cfg["MASTER"])
+        try:
+            if mutate is not None:
+                backup = _backup(cfg, code)
+                conn = sqlite3.connect(master)
+                try:
+                    with conn:
+                        mutate(conn)
+                    if conn.execute("pragma integrity_check").fetchone()[0] != "ok":
+                        raise AdminError("the database failed its integrity check after the change")
+                except (sqlite3.Error, store.StoreError) as exc:
+                    raise AdminError(f"the database refused the change: {exc}") from None
+                finally:
+                    conn.close()
+            try:
+                plan = _build_and_check(cfg, run, live, code, pdf, backup or master, expect_changed, expect_removed)
+            except BaseException:
+                if backup is not None:
+                    shutil.copyfile(backup, master)        # the record is back as it was; nothing was published
+                raise
+            installing = True
+            written = _install(live, plan)
+            if check_page is not None:
+                page = (live / "c" / f"{code}.html").read_text(encoding="utf-8")
+                if site.e(check_page) not in page:
+                    raise AdminError(f"the live page of {code} does not show the new name after the change: look at it now, and run the command again")
+            _log(cfg, who, action, code, old, new, _sha(pdf) if pdf else "-", backup.name if backup else None)
+            return written
+        except AdminError:
+            raise
+        except Exception as exc:  # a failed build, a full disk: say it plainly
+            if installing:
+                raise AdminError(f"{type(exc).__name__}: {exc}. THE LIVE SITE MAY BE HALF UPDATED: run the same command again to finish it.") from None
+            raise AdminError(f"{type(exc).__name__}: {exc}. The record was put back from the backup and nothing was published.") from None
+        finally:
+            shutil.rmtree(run, ignore_errors=True)
+
+
+@dataclass
+class _Plan:
+    after: Path                     # the folder the new files come from
+    live: Path
+    changed: list[str]              # files to put in place (build.json is not among them: its new text is below)
+    removed: list[str]
+    build_json: bytes               # the live build.json, brought up to date for exactly these files
+
+
+_ASSET = re.compile(r"""(?:href|src)="(/assets/[^"]+)"|url\((/assets/[^)]+)\)""")
+
+
+def _publishable(cfg, source: Path, dest: Path) -> None:
+    shutil.copyfile(source, dest)
+    c = sqlite3.connect(dest)
+    try:
+        c.execute("delete from credentials where category = 'ORG'")
+        for held in _held(cfg):
+            c.execute("delete from credentials where verify_code = ?", (held,))
+        c.commit()
+    finally:
+        c.close()
+
+
+def _build_kwargs(cfg) -> dict:
+    template = certificate.load(Path(cfg["TEMPLATE"]))
+    sponsors = Path(cfg["SPONSORS"])
+    return dict(sponsors_dir=sponsors if sponsors.is_dir() else None, base_url=cfg["BASE_URL"], certificates={"PAR": template})
+
+
+def _refuse_to_print(code: str, html: str, iso: str) -> bytes:
+    raise AdminError(f"the build wants to print {code}: the design on the server is not the one the live site was made with (every other certificate would be "
+                     "printed again). Nothing was changed.")
+
+
+def _missing_assets(live: Path, html: str) -> list[str]:
+    """What a page points to under /assets/ (styles, scripts, logos) that the live site does not have."""
+    return sorted({m for a, b in _ASSET.findall(html) for m in [a or b] if not (live / m.lstrip("/")).is_file()})
+
+
+def selftest(cfg, who: str | None = None) -> str:
+    """Run once after the set-up and after any change of the tools: build the whole site again from the record on this server, with this server's design,
+    sponsors and tools, and check that no certificate would have to be printed and that every page finds its styles and logos. Changes nothing."""
+    live = Path(cfg["LIVE"])
+    if not (live / "build.json").is_file():
+        raise AdminError(f"{live} is not a published site (no build.json)")
+    with _locked(cfg, who or who_am_i()) as root:
+        run = Path(tempfile.mkdtemp(prefix="selftest-", dir=root))
+        try:
+            pub = run / "now.sqlite"
+            _publishable(cfg, Path(cfg["MASTER"]), pub)
+            out = run / "site"
+            _link_tree(live, out)
+            site.build(pub, out, printer=_refuse_to_print, **_build_kwargs(cfg))      # every PDF is reused from the live site; none is printed
+            missing = set()
+            for page in [out / "index.html", *sorted((out / "c").glob("*.html"))]:
+                missing |= set(_missing_assets(live, page.read_text(encoding="utf-8")))
+            if missing:
+                raise AdminError(f"the pages would point to files the live site does not have ({', '.join(sorted(missing)[:3])}): the sponsors or the tools on the server "
+                                 "differ from what built the live site")
+            now = json.loads((out / "build.json").read_text(encoding="utf-8"))
+            was = json.loads((live / "build.json").read_text(encoding="utf-8"))
+            pages = sum(1 for k in now["files"] if k.startswith("c/") and k.endswith(".html"))
+            drawn = sum(1 for k, v in was.get("files", {}).items() if k.endswith(".html") and now["files"].get(k) != v)
+            pdfs = sum(1 for k, v in was.get("files", {}).items() if k.endswith(".pdf") and now["files"].get(k) != v)
+            if pdfs:
+                raise AdminError(f"{pdfs} live PDFs differ from the ones this server would reuse: the live folder was changed by hand. Look at it before correcting anything")
+            return (f"OK: the design and the sponsors on this server reproduce the live site ({pages} certificate pages, {len(now['certificates'])} PDFs, none would be printed again)."
+                    + (f" {drawn} pages are drawn a little differently by this server's tools than they were when the site was built: harmless, a correction only ever writes "
+                       "the corrected certificate's own files." if drawn else ""))
+        finally:
+            shutil.rmtree(run, ignore_errors=True)
+
+
+def _build_and_check(cfg, run: Path, live: Path, code: str, pdf: bytes | None, before_db: Path, expect_changed: set[str], expect_removed: set[str]) -> _Plan:
+    """Two builds with the SAME tools on this server: one from the record as it was, one as it is now. Their difference is the change, whatever tools built
+    the live site (older ones draw the pages a little differently); it must be this code's page and PDF and nothing else."""
+    kw = _build_kwargs(cfg)
+    refuse = _refuse_to_print
+
+    def give(c_: str, html: str, iso: str) -> bytes:
+        if c_ != code or pdf is None:
+            return refuse(c_, html, iso)
+        return pdf
+
+    def untouched(html: str) -> list[str]:
+        return _missing_assets(live, html)
+
+    pub_before, pub_after = run / "before.sqlite", run / "after.sqlite"
+    _publishable(cfg, before_db, pub_before)
+    _publishable(cfg, Path(cfg["MASTER"]), pub_after)
+    before, after = run / "before", run / "after"
+    _link_tree(live, before)
+    site.build(pub_before, before, printer=refuse, **kw)            # every PDF is reused from the live site; none is printed
+    _link_tree(live, after)
+    if pdf is not None:
+        with contextlib.suppress(FileNotFoundError):
+            (after / "c" / f"{code}.pdf").unlink()                  # not reused: this PDF comes from the person
+    site.build(pub_after, after, printer=give, **kw)
+    bf = json.loads((before / "build.json").read_text(encoding="utf-8"))
+    af = json.loads((after / "build.json").read_text(encoding="utf-8"))
+    bfiles, afiles = bf.get("files", {}), af.get("files", {})
+    added = set(afiles) - set(bfiles)
+    removed = set(bfiles) - set(afiles)
+    changed = {f for f in set(bfiles) & set(afiles) if bfiles[f] != afiles[f]}
+    unexpected = added | (removed - expect_removed) | (changed - expect_changed)
+    if unexpected:
+        raise AdminError(f"the change would touch files it should not ({', '.join(sorted(unexpected)[:5])}{' ...' if len(unexpected) > 5 else ''}). Nothing was changed.")
+    # the corrected page must find everything it points to on the live site (styles, scripts, logos): it never adds files
+    page = after / "c" / f"{code}.html"
+    if page.is_file():
+        missing = untouched(page.read_text(encoding="utf-8"))
+        if missing:
+            raise AdminError(f"the corrected page would point to files the live site does not have ({', '.join(missing[:3])}): the tools or the sponsors on the server differ "
+                             "from what built the live site. Nothing was changed.")
+    # the live build.json, kept truthful about the live files: only this change is written into it
+    live_json = json.loads((live / "build.json").read_text(encoding="utf-8"))
+    files = dict(live_json.get("files", {}))
+    for rel in changed:
+        files[rel] = afiles[rel]
+    for rel in removed:
+        files.pop(rel, None)
+    live_json["files"] = dict(sorted(files.items()))
+    certs = dict(live_json.get("certificates", {}))
+    if code in af.get("certificates", {}):
+        certs[code] = af["certificates"][code]
+    else:
+        certs.pop(code, None)
+    if certs:
+        live_json["certificates"] = dict(sorted(certs.items()))
+    live_json["counts"], live_json["pages"] = af["counts"], af["pages"]
+    return _Plan(after, live, sorted(changed), sorted(removed), (json.dumps(live_json, indent=1, sort_keys=True) + "\n").encode("utf-8"))
+
+
+def _install(live: Path, plan: _Plan) -> list[str]:
+    """Write every new file beside its live file first (a failure there changes nothing live), then swap them in, build.json last."""
+    staged = []
+    try:
+        for rel in plan.changed:
+            dest = live / rel
+            tmp = dest.with_name(f".{dest.name}.new-{os.getpid()}")
+            shutil.copyfile(plan.after / rel, tmp)
+            os.chmod(tmp, 0o644)
+            staged.append((tmp, dest, rel, _sha((plan.after / rel).read_bytes())))
+        bj_tmp = (live / "build.json").with_name(f".build.json.new-{os.getpid()}")
+        bj_tmp.write_bytes(plan.build_json)
+        os.chmod(bj_tmp, 0o644)
+        staged.append((bj_tmp, live / "build.json", "build.json", _sha(plan.build_json)))
+    except Exception:
+        for tmp, *_ in staged:
+            with contextlib.suppress(OSError):
+                tmp.unlink()
+        raise
+    for tmp, dest, rel, _ in staged:                     # build.json is last in the list
+        os.replace(tmp, dest)
+    for rel in plan.removed:
+        with contextlib.suppress(FileNotFoundError):
+            (live / rel).unlink()
+    for _, dest, rel, digest in staged:
+        if _sha(dest.read_bytes()) != digest:
+            raise AdminError(f"THE LIVE FILE {rel} DOES NOT MATCH WHAT WAS BUILT: run the same command again")
+    return [rel for _, _, rel, _ in staged] + plan.removed
+
+
+# ------------------------------------------------------------------ the commands
+
+def rename(cfg, code: str, new_name: str, pdf_path=None, *, dry_run: bool = False, assume_yes: bool = False, who: str | None = None,
+           keep_pdf: bool = False) -> Result:
+    new_name = clean_name(new_name)
+    if (pdf_path is None) == (not keep_pdf):
+        if pdf_path is None:
+            raise AdminError("give the new certificate with --pdf FILE (or --keep-pdf to leave the PDF as it is)")
+        raise AdminError("use either --pdf FILE or --keep-pdf, not both")
+    row = _changeable(cfg, code)
+    live_pdf = Path(cfg["LIVE"]) / "c" / f"{code}.pdf"
+    if keep_pdf:
+        if not live_pdf.is_file():
+            raise AdminError(f"{code} has no live PDF to keep")
+        pdf = live_pdf.read_bytes()
+        pdf_note = "the live PDF stays as it is"
+    else:
+        pdf = read_pdf(pdf_path)
+        pdf_note = f"the PDF {Path(pdf_path).name} ({len(pdf)} bytes, fingerprint {_sha(pdf)[:12]}) replaces the live one"
+    plan = (f"{code} (studio {row[3]!r}): the name {row[2]!r} becomes {new_name!r}; {pdf_note}; "
+            f"the verify page is rebuilt; no other file changes (the code and its QR stay valid).")
+    if dry_run:
+        return Result(False, plan, code)
+    if not _confirm(plan, assume_yes):
+        return Result(False, plan, code)
+    changed = _apply(cfg, action="rename", code=code, mutate=lambda conn: conn.execute(
+        "update credentials set username = ? where verify_code = ? and category = 'PAR' and status = 'valid'", (new_name, code)),
+        pdf=pdf, expect_changed={f"c/{code}.html", f"c/{code}.pdf"}, expect_removed=set(), old=row[2], new=new_name, who=who or who_am_i(), check_page=new_name)
+    return Result(True, plan, code, changed)
+
+
+def put_pdf(cfg, code: str, pdf_path, *, dry_run: bool = False, assume_yes: bool = False, who: str | None = None) -> Result:
+    row = _changeable(cfg, code)
+    pdf = read_pdf(pdf_path)
+    plan = (f"{code} (name {row[2]!r}, studio {row[3]!r}): the PDF {Path(pdf_path).name} ({len(pdf)} bytes, fingerprint {_sha(pdf)[:12]}) replaces the live one; "
+            f"nothing else changes.")
+    if dry_run:
+        return Result(False, plan, code)
+    if not _confirm(plan, assume_yes):
+        return Result(False, plan, code)
+    changed = _apply(cfg, action="put-pdf", code=code, mutate=None, pdf=pdf, expect_changed={f"c/{code}.pdf"}, expect_removed=set(),
+                     old=row[2], new=row[2], who=who or who_am_i(), check_page=None)
+    return Result(True, plan, code, changed)
+
+
+def withdraw(cfg, code: str, reason: str, *, dry_run: bool = False, assume_yes: bool = False, who: str | None = None) -> Result:
+    reason = (reason or "").strip()
+    if not reason:
+        raise AdminError("a withdrawal needs a reason (it is kept privately, never shown)")
+    row = _changeable(cfg, code)
+    plan = f"{code} ({row[2]!r}, studio {row[3]!r}) is WITHDRAWN: its page says so without any name, its PDF is removed. Reason (private): {reason}"
+    if dry_run:
+        return Result(False, plan, code)
+    if not _confirm(plan, assume_yes):
+        return Result(False, plan, code)
+    changed = _apply(cfg, action="withdraw", code=code, mutate=lambda conn: store.withdraw(conn, code, reason), pdf=None,
+                     expect_changed={f"c/{code}.html"}, expect_removed={f"c/{code}.pdf"}, old=row[2], new=f"withdrawn: {reason}", who=who or who_am_i(), check_page=None)
+    return Result(True, plan, code, changed)
+
+
+def status(cfg) -> str:
+    lines = []
+    try:
+        conn = _ro(cfg)
+        try:
+            lines.append("database: " + ", ".join(f"{c} {s} {n}" for c, s, n in conn.execute("select category, status, count(*) from credentials group by 1, 2")))
+            lines.append("integrity: " + conn.execute("pragma integrity_check").fetchone()[0])
+        finally:
+            conn.close()
+    except AdminError as exc:
+        lines.append(f"database: {exc}")
+    bj = Path(cfg["LIVE"]) / "build.json"
+    if bj.is_file():
+        counts = json.loads(bj.read_text(encoding="utf-8")).get("counts", {})
+        lines.append(f"live site: {counts.get('pdf', '?')} PDFs, valid {counts.get('valid')}, withdrawn {counts.get('withdrawn')}")
+    else:
+        lines.append(f"live site: no build.json in {cfg['LIVE']}")
+    lines.append("held back: " + (", ".join(sorted(_held(cfg))) or "none"))
+    lines.append("a correction is running: " + ("YES (lock file " + str(Path(cfg["WORK"]) / ".cert-admin.lock") + ")" if (Path(cfg["WORK"]) / ".cert-admin.lock").exists() else "no"))
+    log = Path(cfg["LOG"])
+    last = log.read_text(encoding="utf-8").splitlines()[-5:] if log.is_file() else []
+    lines.append("last changes:" + ("" if last else " none"))
+    lines += ["  " + ln.replace("\t", "  ") for ln in last]
+    return "\n".join(lines)
+
+
+# ------------------------------------------------------------------ the command line
+
+def main(argv=None) -> int:
+    os.umask(0o002)  # what is written here is shared with the others who may correct certificates (the group)
+    for stream in (sys.stdout, sys.stderr):
+        with contextlib.suppress(Exception):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    ap = argparse.ArgumentParser(prog="cert-admin", description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--config", help=f"the settings file (default {CONF_PATH})")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("status", help="what is on the platform and what was done last")
+    sub.add_parser("selftest", help="check that this server reproduces the live site (run once after the set-up); changes nothing")
+    s = sub.add_parser("find", help="look a certificate up")
+    s.add_argument("text")
+    common = lambda p: (p.add_argument("--dry-run", action="store_true", help="only say what would change"),  # noqa: E731
+                        p.add_argument("--yes", action="store_true", help="do not ask"))
+    s = sub.add_parser("rename", help="change the name on the record, the page and the PDF")
+    s.add_argument("code")
+    s.add_argument("name")
+    s.add_argument("--pdf", help="the new certificate (a PDF made on your own computer)")
+    s.add_argument("--keep-pdf", action="store_true", help="leave the PDF as it is")
+    common(s)
+    s = sub.add_parser("put-pdf", help="replace only the PDF")
+    s.add_argument("code")
+    s.add_argument("--pdf", required=True)
+    common(s)
+    s = sub.add_parser("withdraw", help="withdraw a certificate")
+    s.add_argument("code")
+    s.add_argument("reason")
+    common(s)
+    a = ap.parse_args(argv)
+    try:
+        cfg = load_config(a.config)
+        if a.cmd == "status":
+            print(status(cfg))
+        elif a.cmd == "selftest":
+            print(selftest(cfg))
+        elif a.cmd == "find":
+            rows = find(cfg, a.text)
+            for r in rows:
+                print(f"{r['code']}  {r['status']:9} {r['name']!r}  studio {r['studio']!r}" + (f"   [{r['note']}]" if r["note"] else ""))
+            print(f"{len(rows)} found")
+        else:
+            if a.cmd == "rename":
+                res = rename(cfg, a.code, a.name, a.pdf, dry_run=a.dry_run, assume_yes=a.yes, keep_pdf=a.keep_pdf)
+            elif a.cmd == "put-pdf":
+                res = put_pdf(cfg, a.code, a.pdf, dry_run=a.dry_run, assume_yes=a.yes)
+            else:
+                res = withdraw(cfg, a.code, a.reason, dry_run=a.dry_run, assume_yes=a.yes)
+            if res.applied:
+                print(f"DONE: {res.plan}\nchanged on the platform: {', '.join(res.changed)}\nlook at it: {cfg['BASE_URL']}/{res.code}")
+            elif a.dry_run:
+                print(f"LOOK ONLY, nothing was changed:\n{res.plan}")
+            else:
+                print("Nothing was changed.")
+    except AdminError as exc:
+        print(f"STOP: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

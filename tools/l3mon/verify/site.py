@@ -314,8 +314,9 @@ def pdf_path(code: str) -> str:
 
 
 def build(db_path: Path, out: Path, *, sponsors_dir: Path | None = None, base_url: str = BASE_URL,
-          certificates: dict | None = None, browser: str | None = None, log=None) -> dict:
-    """certificates: category -> certificate.Template; every valid code of those categories also gets c/<CODE>.pdf."""
+          certificates: dict | None = None, browser: str | None = None, log=None, printer=None) -> dict:
+    """certificates: category -> certificate.Template; every valid code of those categories also gets c/<CODE>.pdf.
+    printer: see certificate.render (a stand-in for the browser, for a PDF that somebody else made)."""
     base_url = base_url.rstrip("/")
     if not re.fullmatch(r"https://[a-z0-9.-]+", base_url):
         raise SiteError(f"--base-url must be https://<host> with no path, got {base_url!r}")
@@ -390,7 +391,8 @@ def build(db_path: Path, out: Path, *, sponsors_dir: Path | None = None, base_ur
     if jobs and log:
         log(f"Printing {len(jobs)} PDF certificate(s) ({len(pdfs)} unchanged ones reused)...")
     try:
-        pdfs.update(certificate.render(jobs, browser=browser))
+        # the stand-in is passed only when there is one, so every caller of render that does not know it (a test double, say) is called as before
+        pdfs.update(certificate.render(jobs, browser=browser, **({"printer": printer} if printer is not None else {})))
     except certificate.CertificateError as exc:
         raise SiteError(str(exc)) from None
     for code, data in pdfs.items():

@@ -253,6 +253,83 @@ Then build and publish again. The page then says the certificate was withdrawn, 
 code. To correct a certificate (a wrong rank, a misspelt name), withdraw the old code and run `issue` with the corrected list and
 `--reissue <old code>`: only then is a new code issued to that person.
 
+## Correcting a certificate on the platform (`cert-admin`)
+
+After the qualifiers a person (for example the faculty coordinator) must be able to correct a published certificate (a name written another way, a
+corrected PDF, a withdrawal) **without the owner's laptop**. The certificate is made on that person's own computer (any PDF editor, or the same
+design); the platform only stores it. Nothing is printed on the server, so it needs no browser.
+
+**What lives where.** The names are in the credentials database (`credentials.sqlite`) and in the static files nginx serves
+(`/etc/l3mon/verify/site/c/<CODE>.html` and `.pdf`). The platform's own database has only "player id -> code" and no names, so it is not touched
+when a name changes. From the day this is set up the copy **on the VM** (`/etc/l3mon/verify/private/credentials.sqlite`) is the master; the laptop
+copy is an archive. Bring the master back whenever the teammate or the owner needs it (see "Taking the master home").
+
+**The commands** (run on the VM as one of the people allowed to; no sudo):
+
+```bash
+cert-admin find "text"                                      # a username, a studio or a code
+cert-admin rename L3M0N26-PAR-XXXXX "Real Name" --pdf ~/new.pdf --dry-run     # look first
+cert-admin rename L3M0N26-PAR-XXXXX "Real Name" --pdf ~/new.pdf               # asks "Type yes to do it"
+cert-admin put-pdf L3M0N26-PAR-XXXXX --pdf ~/new.pdf                          # only the PDF
+cert-admin withdraw L3M0N26-PAR-XXXXX "why (kept private)"
+cert-admin status                                           # what is on the platform and what was done last
+cert-admin selftest                                         # after the set-up and after any update of the tools; changes nothing
+```
+
+`rename` keeps the **code and its QR**, so a certificate that was already handed out stays valid and its page shows the new name. The page still
+labels the field "Username" (the record holds one name for a participant). A name is 1 to 60 characters, no braces, tabs or line breaks.
+
+**What it checks, and refuses before it writes anything:** the code must be a valid, published participant code (not an organiser's, not a held-back
+one, not withdrawn); the PDF must be a plain one-page PDF of at most 5 MB (no scripts, launch actions, attachments or encryption); nobody else is
+running a correction (a lock file); the design on the server is the one the live site was made with (otherwise every other certificate would have to be
+printed again). Then it builds the whole site twice with the same tools, from the record as it was and as it is now, and refuses unless the only
+difference is this code's page and PDF; the corrected page must find every style and logo it points to on the live site. Only then are the files put
+in place, each written beside the live file and swapped in, and `build.json` is updated for exactly those files. If anything fails after the record was
+changed, the record is put back from the backup made first. Every change is logged (`/etc/l3mon/verify/private/cert-admin.log`: who, when, the old and
+the new name, the PDF's fingerprint) and the database is backed up before it (`.../private/backups/`).
+
+**To undo a change:** run the command again with the old name and the old PDF. (The backups are there if the database itself must go back.)
+
+**What it does not do:** issue new certificates (that is `verify issue` from the owner's computer, then a full publish), organiser certificates, the
+held-back code, and the cards on the players' studio pages (they hold only the code, which does not change).
+
+### One-time set-up (the owner, after his yes: it changes the platform VM)
+
+1. Give the person access: the two roles let him sign in through the IAP tunnel as a normal user without sudo (run on the owner's computer):
+   ```bash
+   gcloud projects add-iam-policy-binding <project id> --member="user:<his Google address>" --role="roles/iap.tunnelResourceAccessor"
+   gcloud projects add-iam-policy-binding <project id> --member="user:<his Google address>" --role="roles/compute.osLogin"
+   ```
+   and `roles/compute.viewer` if `gcloud compute ssh` reports that it may not read the VM. The person signs in once (Console -> Compute Engine -> VM
+   instances -> `l3mon-app` -> **SSH**), then types `id` to see his name: his Google address with every other character turned into `_`.
+2. Copy up the master, the design and the sponsor folder the live site was built with, and run the set-up (`--dry-run` first):
+   ```bash
+   gcloud compute scp credentials.sqlite par-template.svg <VM>:/tmp/ --zone=<zone> --tunnel-through-iap
+   gcloud compute scp --recurse sponsors <VM>:/tmp/ --zone=<zone> --tunnel-through-iap
+   # on the VM, from ~/L3m0nCTF (the release that has tools/ops/cert-admin-setup.sh):
+   sudo bash tools/ops/cert-admin-setup.sh --dry-run --master /tmp/credentials.sqlite --template /tmp/par-template.svg --sponsors /tmp/sponsors \
+        --held-back "L3M0N26-PAR-ZBJMZ" --user <his name> --user <the owner's name>
+   sudo bash tools/ops/cert-admin-setup.sh --master /tmp/credentials.sqlite --template /tmp/par-template.svg --sponsors /tmp/sponsors \
+        --held-back "L3M0N26-PAR-ZBJMZ" --user <his name> --user <the owner's name>
+   rm -r /tmp/credentials.sqlite /tmp/par-template.svg /tmp/sponsors
+   ```
+3. As one of those users in a NEW SSH window: `cert-admin selftest` must say `OK`. It builds the whole site again in a scratch folder and compares:
+   if it says the design or the sponsors differ, the files copied up are not the ones the live site was built with: stop and ask.
+
+### The person's day-to-day use
+
+Make the corrected certificate on your own computer. Put it on the VM: in the browser SSH window use **Upload file** (the gear menu), or from a
+computer with `gcloud`: `gcloud compute scp new.pdf <VM>:~/ --zone=<zone> --tunnel-through-iap`. Then on the VM: `cert-admin find ...`, the
+`rename ... --dry-run`, the real `rename`. Open the page it prints (browsers that already loaded the page keep the old one for up to 5 minutes).
+
+### Taking the master home
+
+```bash
+gcloud compute scp <VM>:/etc/l3mon/verify/private/credentials.sqlite D:/l3m0nCTF/private-verify/credentials-from-the-vm.sqlite --zone=<zone> --tunnel-through-iap
+```
+
+Do this after changes and keep it with the other backups: the file is the only record of the codes. The teammate gets this copy, not an older one.
+
 ## Keeping it alive for years
 
 A certificate is only worth something while its code can be checked. These are the things that can end that, and who looks after each. The
