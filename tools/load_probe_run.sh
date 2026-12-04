@@ -16,7 +16,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 here="$(pwd -W 2>/dev/null || pwd)"
-network="${L3MON_NETWORK:-l3mon_internal}"
 image="${L3MON_IMAGE:-l3mon/ctfd:dev}"
 preset="deploy/compose/generated/preset_configs.json"
 die() { echo "load_probe_run: refusing: $*" >&2; exit 2; }
@@ -26,6 +25,10 @@ compose() { env -u MSYS_NO_PATHCONV bash tools/compose.sh "$@"; }
 [[ -f .secrets/PRESET_ADMIN_TOKEN ]] || die "there is no development administrator token in .secrets (a real stack has none)"
 ctfd_id="$(compose ps -q ctfd | head -n 1)"
 [[ -n "$ctfd_id" ]] || die "the stack is not up"
+# the internal network of the project this stack belongs to, whatever the project is called
+source tools/compose-names.sh
+COMPOSE_PROJECT_NAME="$(l3mon_project_of "$ctfd_id")"
+network="${L3MON_NETWORK:-$(l3mon_network internal)}"
 container_env="$(MSYS_NO_PATHCONV=1 docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$ctfd_id")"
 grep -q '^TRUSTED_HOSTS=.*,localhost$' <<<"$container_env" || die "the running CTFd does not trust localhost: it is not the development stack"
 MSYS_NO_PATHCONV=1 docker inspect --format '{{json .Mounts}}' "$ctfd_id" | grep -q 'PRESET_ADMIN_TOKEN' || die "the running CTFd has no development administrator token mounted: it is not the development stack"

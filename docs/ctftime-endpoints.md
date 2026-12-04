@@ -1,6 +1,6 @@
 # What to give CTFtime: the addresses and values for the event listing
 
-This is the one page for the people who register L3m0nCTF 2026 on CTFtime. It lists every value the form and the event's edit page ask for, which of them we can give today, and what is still missing. The reasoning behind each value is in [CTFtime OAuth and the live JSON feed](research/ctftime-oauth-and-live-feed.md) and [Hosting on CTFtime](research/ctftime-requirements.md).
+This is the one page for the people who register L3m0nCTF 2026 on CTFtime. It lists every value the form and the event's edit page ask for, which of them we can give today, and what is still missing.
 
 The event's domain is **`l3m0nctf.xyz`** (given on 2026-10-06). The public landing page lives at `https://l3m0nctf.xyz/` and the platform (sign-in, board, scoreboard, feeds) at `https://play.l3m0nctf.xyz/`. Keeping the platform on its own subdomain keeps its sign-in cookies away from the landing page. If you would rather run the platform on the main domain, only the three addresses in section 2 change.
 
@@ -123,7 +123,7 @@ The two addresses of section 2 are **not** asked for on the form. CTFtime asks f
    - Format: Jeopardy. Online. Restrictions: open to everyone, teams of 1 to 4
    - Organiser team: the one from step 2, exactly as it is spelled on CTFtime
    - Prizes and description: the prize text the organisers decide (or "to be announced"), then the description
-4. **Press send.** The form is an email to CTFtime's moderators; approval is by hand and CTFtime does not publish how long it takes. Keep the confirmation email. Ask in the same message (or at <https://ctftime.org/feedback>) the questions of `docs/research/ctftime-requirements.md`, section 10: how long approval takes, and whether the live feed is supported today.
+4. **Press send.** The form is an email to CTFtime's moderators; approval is by hand and CTFtime does not publish how long it takes. Keep the confirmation email. Ask in the same message (or at <https://ctftime.org/feedback>) how long approval takes, and whether the live feed is supported today.
 5. **When CTFtime approves**, the team gets a **management page** (<https://ctftime.org> -> Manage CTFs -> Existing CTF events -> the event). On it:
    1. In the OAuth setting, type the callback address `https://play.l3m0nctf.xyz/auth/ctftime/callback` exactly (same scheme, domain and path, no slash at the end).
    2. In the scoreboard-feed setting, type `https://play.l3m0nctf.xyz/ctftime/standings.json`.

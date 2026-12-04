@@ -5,7 +5,7 @@ board, a programme's own page and the notifications page. Each cell is what the 
 
 The other test files of the stream test each page in depth; this one is the map that shows no cell was forgotten.
 
-Run through tools/run-ctfd-tests.sh (see docs/deploy/theme-slices.md):
+Run through tools/run-ctfd-tests.sh:
     env -u MSYS_NO_PATHCONV L3MON_MOUNT_PLUGINS=1 tools/run-ctfd-tests.sh l3mon/ctfd:dev -- -q -p no:randomly -p no:cacheprovider /l3mon_tests/l3mon_theme/test_states_matrix.py
 """
 import re

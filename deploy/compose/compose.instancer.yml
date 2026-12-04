@@ -95,7 +95,8 @@ services:
       ROUTER_TOKEN_FILE: /run/secrets/ROUTER_TOKEN
       INSTANCER_DEV: "${INSTANCER_DEV:-0}"
       MANIFEST_PATH: /etc/instancer/challenges.toml
-      ROUTER_CONTAINER_NAME: l3mon-router-1
+      # the router container of THIS project, whatever the project is called (a compose project name other than the file's own, COMPOSE_PROJECT_NAME or -p, renames its containers)
+      ROUTER_CONTAINER_NAME: "${COMPOSE_PROJECT_NAME:-l3mon}-router-1"
       INSTANCER_INSTANCE_POOL: "${INSTANCER_INSTANCE_POOL:-10.200.0.0/16,172.16.0.0/12}"
     networks:
       - instancer
@@ -142,7 +143,6 @@ services:
 
 networks:
   instancer:
-    name: l3mon_instancer
     driver: bridge
 
 secrets:

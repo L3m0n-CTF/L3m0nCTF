@@ -1,6 +1,6 @@
 """The Stream C player pages (Scoreboard, Guide, Reset, Login) and their static files, through nginx.
 
-Needs the running development stack after the image has been rebuilt with the theme in it (docs/deploy/theme-slices.md).
+Needs the running development stack after the image has been rebuilt with the theme in it.
 Same conventions as test_theme.py and test_release.py: nginx on 127.0.0.1:8080, the host name the platform uses.
 
 Run:  python -m pytest tests/integration/test_theme_c.py -q

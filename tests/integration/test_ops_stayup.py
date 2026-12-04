@@ -56,7 +56,7 @@ def test_metrics_is_404_from_outside_and_accessible_internally():
 
     # Internal scrape from within the docker network succeeds
     scrape = subprocess.run(
-        ["docker", "exec", "-i", "l3mon-nginx-1", "wget", "-q", "-O", "-", "--header", "Host: localhost", "http://ctfd:8000/l3mon/metrics"],
+        ["docker", "exec", "-i", t.container_name("nginx"), "wget", "-q", "-O", "-", "--header", "Host: localhost", "http://ctfd:8000/l3mon/metrics"],
         capture_output=True,
         text=True,
         timeout=15,

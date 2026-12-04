@@ -3,7 +3,7 @@
 The theme's Sign out is a form that POSTs the page's nonce to /logout (so another site cannot sign a player out); CTFd answers /logout only for GET, and its CSRF
 check turned the POST into a "not found". The flag form of the board posts to /board when its script has not taken over.
 
-Run through tools/run-ctfd-tests.sh with the working-tree theme and plugins mounted (see docs/deploy/theme-slices.md).
+Run through tools/run-ctfd-tests.sh with the working-tree theme and plugins mounted (see tools/run-ctfd-tests.sh).
 """
 import re
 

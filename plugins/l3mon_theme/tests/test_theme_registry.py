@@ -1,6 +1,6 @@
 """How a page of the theme adds its own values and hooks (SP6 plumbing): the registry, and the pages/ folder it discovers.
 
-Run through tools/run-ctfd-tests.sh (see docs/deploy/theme-slices.md).
+Run through tools/run-ctfd-tests.sh.
 """
 import logging
 

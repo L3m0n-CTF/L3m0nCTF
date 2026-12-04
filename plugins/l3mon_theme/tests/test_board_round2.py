@@ -5,7 +5,7 @@
   * `/board` is answered by this module and never by the lead's alias redirect (`pages/routes.py`), and the order of the two file names that makes it so is pinned;
   * the footer's wording that the report box reads its contact from is pinned (src/js/report.js in the UI repository reads it).
 
-Run through tools/run-ctfd-tests.sh (see docs/deploy/theme-slices.md):
+Run through tools/run-ctfd-tests.sh:
     env -u MSYS_NO_PATHCONV L3MON_MOUNT_PLUGINS=1 tools/run-ctfd-tests.sh l3mon/ctfd:dev -- -q -p no:randomly -p no:cacheprovider /l3mon_tests/l3mon_theme/test_board_round2.py
 """
 import pkgutil

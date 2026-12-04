@@ -11,6 +11,7 @@ from unittest import mock
 
 import pytest
 from freezegun import freeze_time
+from l3mon_testday import at as day_at
 
 from CTFd.models import Challenges, Notifications, Submissions, db
 from CTFd.plugins.l3mon_core.models import Audit, Channel, Programme
@@ -20,9 +21,9 @@ from CTFd.utils import set_config
 from tests.helpers import create_ctfd, destroy_ctfd, gen_challenge, gen_flag, login_as_user, register_user
 
 
-def at(hour, minute=0, day=28):
-    """A UTC moment on the day of the round (the start is 03:30 UTC)."""
-    return datetime.datetime(2026, 11, day, hour, minute, 0)
+def at(hour, minute=0, days=0):
+    """A UTC moment on the made-up day of the round (the start is 03:30 UTC), or `days` later."""
+    return day_at(hour, minute, days=days)
 
 
 def epoch(moment):

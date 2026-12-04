@@ -36,7 +36,7 @@ def channel_keys(channels):
 
 
 def build_guide_view(data: dict, me: dict | None, epg_html: str = "", channel_keys_map: dict | None = None) -> dict:
-    """The flat template context for the Guide (docs/template-contract.md, section 4)."""
+    """The flat template context for the Guide (the UI repository's template contract, section 4)."""
     t = data.get("team")
     phase = data.get("phase", {})
     frozen = bool(phase.get("frozen"))

@@ -14,7 +14,7 @@ from CTFd.plugins.l3mon_story import finale
 
 
 def build_stories_view(stories_dict: dict) -> dict:
-    """Build the template context for stories.html (docs/contract-e-story-and-limits.md)."""
+    """Build the template context for stories.html (the UI repository's story and limits contract)."""
     channels = Channel.query.all()
     chan_by_slug = {c.slug: c for c in channels}
 

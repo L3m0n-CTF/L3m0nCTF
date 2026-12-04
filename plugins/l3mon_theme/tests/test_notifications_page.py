@@ -2,7 +2,7 @@
 viewer's own list (never another studio's), and opens nothing the board plugin closes (the stock page for everyone else, the event stream, a
 notification by its number).
 
-Run through tools/run-ctfd-tests.sh (see docs/deploy/theme-slices.md):
+Run through tools/run-ctfd-tests.sh:
     env -u MSYS_NO_PATHCONV L3MON_MOUNT_PLUGINS=1 tools/run-ctfd-tests.sh l3mon/ctfd:dev -- -q -p no:randomly -p no:cacheprovider /l3mon_tests/l3mon_theme/test_notifications_page.py
 """
 import datetime
@@ -14,12 +14,13 @@ import pytest
 from CTFd.models import Teams, Users, db
 from CTFd.plugins.l3mon_core.models import Note
 from CTFd.utils import set_config
+from l3mon_testday import at
 from theme_a_world import (  # noqa: F401  (the fixture is used by name)
     PASSWORD, T_END, T_LIVE, add_notification, clear_news, clock, play, register_user, statements_of, text,
 )
 from tests.helpers import login_as_user
 
-NOON = datetime.datetime(2026, 11, 28, 6, 0, 0)
+NOON = at(6, 0)  # on the made-up day of the round, after the real clock (tests/support/l3mon_testday.py)
 
 
 def plain(title):

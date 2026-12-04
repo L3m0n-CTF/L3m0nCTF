@@ -4,7 +4,7 @@ opened and the ones it has not, the sentence where the flag form would be, the i
 The page is `/board/<slug>`; its panel is drawn by script, and this is what a visitor without script reads (`pn`, plugins/l3mon_theme/pages/board.py).
 The world is the board plugin's made-up one (three channels, seven programmes; "Lantern Walk" has two hints, "Steam Tunnel" is live).
 
-Run through tools/run-ctfd-tests.sh (see docs/deploy/theme-slices.md):
+Run through tools/run-ctfd-tests.sh:
     env -u MSYS_NO_PATHCONV L3MON_MOUNT_PLUGINS=1 tools/run-ctfd-tests.sh l3mon/ctfd:dev -- -q -p no:randomly -p no:cacheprovider /l3mon_tests/l3mon_theme/test_programme_page.py
 """
 import datetime

@@ -17,7 +17,7 @@ def ordinal(n: int) -> str:
 
 
 def build_scoreboard_view(data: dict, rows_html: str = "") -> dict:
-    """The flat template context for the Scoreboard (docs/contract-c-guide-scoreboard.md, section 2)."""
+    """The flat template context for the Scoreboard (the UI repository's Guide and Scoreboard contract, section 2)."""
     me = data.get("me")
     phase = data.get("phase", {})
     frozen = bool(phase.get("frozen"))

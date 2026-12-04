@@ -63,14 +63,21 @@ fi
 
 # 4. Run k6 container
 echo "Starting k6 load test (profile: $PROFILE, target: $TARGET_URL) ..."
-NETWORK="l3mon_edge"
+# The networks of the compose project that is running here, found by their compose labels: whatever the project is called, nothing assumes "l3mon".
+# (With several projects on the machine, set COMPOSE_PROJECT_NAME to the one to load.)
+source "$ROOT_DIR/tools/compose-names.sh"
+if [[ -z "${COMPOSE_PROJECT_NAME:-}" ]]; then
+  ctfd_id="$(bash "$ROOT_DIR/tools/compose.sh" ps -q ctfd 2>/dev/null | head -n 1 || true)"
+  [[ -n "$ctfd_id" ]] && COMPOSE_PROJECT_NAME="$(l3mon_project_of "$ctfd_id")"
+fi
+NETWORK="$(l3mon_network edge)"
 if [[ "$TARGET_URL" == *"ctfd:8000"* ]]; then
-  NETWORK="l3mon_internal"
+  NETWORK="$(l3mon_network internal)"
 fi
 
 LOAD_DIR="$(cd "$ROOT_DIR/tests/load" && pwd -W 2>/dev/null || pwd)"
 
-# If running on host localhost:8080, target nginx directly inside l3mon_edge
+# If running on host localhost:8080, target nginx directly inside the edge network
 DOCKER_TARGET="$TARGET_URL"
 HOST_HEADER=""
 if [[ "$TARGET_URL" == *"localhost:8080"* ]] || [[ "$TARGET_URL" == *"127.0.0.1:8080"* ]]; then

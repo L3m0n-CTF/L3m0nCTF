@@ -1,6 +1,6 @@
 """The channels board, a programme's own page and the notifications page (SP6, stream A).
 
-    board_view(data, ...)    the board page's view model (docs/template-contract.md, "board"), made from what `l3mon_board.board.build` returns
+    board_view(data, ...)    the board page's view model (the UI repository's template contract, "board"), made from what `l3mon_board.board.build` returns
     notice_lines(lines)      the notifications page's list (contract "nt"): the newest first, at most 50
     channel_keys(channels)   the number a channel is known by on the page
 

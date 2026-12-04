@@ -305,7 +305,7 @@ The instancer runs every instance as a normal user (uid 10001) on a read-only ro
 | Writes the flag file from `FLAG` in an entry-point that runs as root (Zero Cool, Jarvis Override) | the writes fail, **silently** (`2>/dev/null`), and the instance serves the baked placeholder flag | the entry-point writes it under `/tmp` (`cd /tmp` for a binary that reads `flag.txt` from its working directory; a build-time link `/app/flag.txt -> /tmp/flag.txt` for one that reads an absolute path). Do not bake a flag into the image |
 | Needs `NET_ADMIN`, runs `iptables`, runs as root (UPI Sandbox Bypass) | refused by the safety checks | not supported: the platform keeps these off on purpose |
 | Is two or more containers, or a fixed subnet (UPI Sandbox Bypass; the three Ollama challenges need a model container each) | not supported: one container per instance | merge into one container, or run the shared part as one shared service outside the instancer |
-| Needs outbound network access, such as DNS to the player's own server (UPI Sandbox Bypass) | not supported: instance networks have no way out, by design | no per-challenge egress exists; see the open decisions in `docs/remaining-work.md` |
+| Needs outbound network access, such as DNS to the player's own server (UPI Sandbox Bypass) | not supported: instance networks have no way out, by design | no per-challenge egress exists: a challenge that needs the outside world is hosted elsewhere or adapted |
 | Needs a WebSocket | not supported (the router drops `Upgrade`) | use plain requests |
 
 Things to know when adapting:

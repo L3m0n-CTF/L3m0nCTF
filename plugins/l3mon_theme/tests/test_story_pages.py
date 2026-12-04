@@ -10,7 +10,6 @@ Verifies:
 - Markup escaping in story titles and kickers
 - Hook cost: zero SQL queries on non-stories requests
 """
-import calendar
 import datetime
 import json
 import os
@@ -18,6 +17,7 @@ from unittest import mock
 
 import pytest
 from freezegun import freeze_time
+from l3mon_testday import epoch
 from sqlalchemy import event
 
 from CTFd.models import Teams, Users, db
@@ -70,7 +70,7 @@ def write_story(folder, slug, obj=None, **kw):
     return path
 
 PASSWORD = "test-stories-password-123"
-T_START = calendar.timegm(datetime.datetime(2026, 11, 28, 3, 30, 0).timetuple())
+T_START = epoch(3, 30)  # on the made-up day of the round, after the real clock (tests/support/l3mon_testday.py)
 T_END = T_START + 24 * 3600
 T_LIVE = T_START + 3600
 

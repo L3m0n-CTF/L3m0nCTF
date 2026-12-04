@@ -2,14 +2,14 @@ name: ci
 
 on:
   push:
-    branches: [pre-deployment, main]
+    branches: [pre-deployment]
   pull_request:
-    branches: [pre-deployment, main]
+    branches: [pre-deployment]
   workflow_dispatch: {}
   schedule:
     # Mondays 04:17 UTC: new advisories appear without any change here, so the image is re-scanned every week.
-    # GitHub runs scheduled workflows only from the default branch (main), so this starts once this file reaches main; until
-    # then, run the workflow by hand from the Actions tab (workflow_dispatch) before the freeze and the day before the round.
+    # GitHub runs scheduled workflows only from the default branch (pre-deployment). Run the workflow by hand from the Actions tab
+    # (workflow_dispatch) before the freeze and the day before the round.
     - cron: "17 4 * * 1"
 
 permissions:

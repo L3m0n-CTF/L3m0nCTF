@@ -4,7 +4,7 @@ The theme's context processor runs for every template CTFd renders, so it must r
 that is not ours. The stock figure is measured on a second app with stock CTFd (plugins off, the core theme); a request is
 made five times and the cheapest count is taken, as the board plugin's test does.
 
-Run through tools/run-ctfd-tests.sh (see docs/deploy/theme-slices.md):
+Run through tools/run-ctfd-tests.sh:
     env -u MSYS_NO_PATHCONV L3MON_MOUNT_PLUGINS=1 tools/run-ctfd-tests.sh l3mon/ctfd:dev -- -q -p no:randomly -p no:cacheprovider /l3mon_tests/l3mon_theme/test_theme_hook_cost.py
 """
 from sqlalchemy import event

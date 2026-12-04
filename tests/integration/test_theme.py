@@ -1,6 +1,6 @@
 """The branded sign-in page and the theme's static files, through nginx (SP6 slice 1).
 
-Needs the running development stack after the image has been rebuilt with the theme in it (docs/deploy/theme-slices.md).
+Needs the running development stack after the image has been rebuilt with the theme in it.
 Same conventions as test_stack.py: nginx on 127.0.0.1:8080, the host name the platform uses, standard library only.
 
 Run:  python -m pytest tests/integration/test_theme.py -q
