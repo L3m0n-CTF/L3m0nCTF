@@ -67,3 +67,11 @@ CVE-2026-86139
 CVE-2026-86140
 CVE-2026-86142
 CVE-2026-86143
+#
+# BusyBox in the nginx and Redis images, and OpenSSL QUIC in the nginx image (2026-12-04), found by the scan after the qualifiers; fixed Alpine packages (busybox 1.37.0-r15 / r32, OpenSSL 3.5.10-r0 / 3.5.9-r2) are not in the pinned images, and the upstream tags (redis:7-alpine, nginx-unprivileged:stable-alpine) have no newer build with them. Checked on the pinned images, not assumed:
+#   CVE-2026-140044 (busybox, busybox-binsh, ssl_client): the flaw is the way Alpine's busybox-extras-openrc script starts the BusyBox httpd daemon. Neither image has busybox-extras or OpenRC (`apk info -e` finds neither), no container runs httpd: they start redis-server and nginx directly.
+#   CVE-2026-107494 and CVE-2026-124709 (libcrypto3, libssl3 in the nginx image): both are denial-of-service flaws of a QUIC server (a remote QUIC peer). Our nginx has no QUIC or HTTP/3 listener in any configuration file (tools/tests/test_nginx_origin_hardening.py keeps it so), so no QUIC connection is ever accepted.
+# Accepted until the images are updated: review again before the finals (2026-12-05); then change the digest in compose.base.yml, run the scan, the integration tests and the restore drill, and REMOVE these identifiers.
+CVE-2026-140044
+CVE-2026-107494
+CVE-2026-124709
