@@ -65,6 +65,26 @@ def test_each_of_the_six_advisories_is_accepted_and_explained_with_what_it_needs
         assert needs.lower() in paragraph.lower(), f"{cve}: the page must say what it needs ({needs}) and why that is not reachable"
 
 
+def test_no_nginx_listener_speaks_quic_so_the_quic_advisories_stay_unreachable():
+    """HTTP/3 (CVE-2026-121810) and the two OpenSSL QUIC server advisories of 4 Dec 2026 (CVE-2026-107494, CVE-2026-124709) all need a QUIC listener.
+    The pinned nginx is built with the HTTP/3 module, so the only thing that keeps them out of reach is that no configuration file asks for one."""
+    conf_dir = ROOT / "deploy" / "nginx"
+    files = [p for p in conf_dir.rglob("*") if p.is_file() and p.suffix in {".conf", ".template", ""}]
+    assert files and PROD in files, "the scan must have found the nginx configuration"
+    for path in files:
+        text = code(path)
+        assert not re.search(r"\blisten\b[^;]*\bquic\b", text), f"{path.relative_to(ROOT)}: a QUIC listener switches on the HTTP/3 and OpenSSL QUIC advisories"
+        assert not re.search(r"\bhttp3\b|\bquic_[a-z_]+\b|\bAlt-Svc\b", text, re.IGNORECASE), f"{path.relative_to(ROOT)}: HTTP/3 settings"
+
+
+def test_the_busybox_and_quic_advisories_of_4_dec_are_accepted_and_explained_with_what_they_need():
+    accepted = {line.strip() for line in ACCEPTED.read_text(encoding="utf-8").splitlines() if line.strip() and not line.startswith("#")}
+    page = PAGE.read_text(encoding="utf-8")
+    for cve, needs in {"CVE-2026-140044": "httpd", "CVE-2026-107494": "QUIC", "CVE-2026-124709": "QUIC"}.items():
+        assert cve in accepted, f"{cve} is not on the reviewed list (the scan would fail)"
+        assert any(cve in p and needs.lower() in p.lower() for p in page.split("\n")), f"{cve}: the page must say what it needs ({needs}) and why that is not reachable"
+
+
 def test_the_page_says_when_the_mitigation_ends():
     page = PAGE.read_text(encoding="utf-8")
     assert "1.30.7" in page and "http2" in page.lower() and "TLS 1.2" in page
