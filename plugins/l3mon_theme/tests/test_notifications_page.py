@@ -14,12 +14,13 @@ import pytest
 from CTFd.models import Teams, Users, db
 from CTFd.plugins.l3mon_core.models import Note
 from CTFd.utils import set_config
+from l3mon_testday import at
 from theme_a_world import (  # noqa: F401  (the fixture is used by name)
     PASSWORD, T_END, T_LIVE, add_notification, clear_news, clock, play, register_user, statements_of, text,
 )
 from tests.helpers import login_as_user
 
-NOON = datetime.datetime(2026, 11, 28, 6, 0, 0)
+NOON = at(6, 0)  # on the made-up day of the round, after the real clock (tests/support/l3mon_testday.py)
 
 
 def plain(title):

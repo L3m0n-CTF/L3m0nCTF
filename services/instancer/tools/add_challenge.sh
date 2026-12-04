@@ -16,6 +16,8 @@ PORT="${3:?port}"
 MEM="${4:?mem_mb}"
 TGZ="${5:?folder.tgz}"
 D="sudo docker"
+source "$(dirname "${BASH_SOURCE[0]}")/../../../tools/compose-names.sh"
+AGENT="$(DOCKER="$D" l3mon_container agent)"  # the agent of this host, whatever the compose project is called
 MANIFEST=/etc/l3mon/challenges.toml
 
 [[ "$SLUG" =~ ^[a-z0-9][a-z0-9_-]{0,47}$ ]] || { echo "the slug must be lower-case letters, digits, - and _ (at most 48)"; exit 2; }
@@ -76,7 +78,7 @@ sudo chmod 0644 "$MANIFEST"
 rm -f "$OLD" "$NEW"
 
 echo "== restart the agent"
-$D restart l3mon-challenge-host-agent-1 > /dev/null
+$D restart "$AGENT" > /dev/null
 for _ in $(seq 1 30); do
   TOKEN="$(sudo cat /etc/l3mon/secrets/INSTANCER_TOKEN)"
   BIND="$(sudo grep ^HOST_PRIVATE_BIND_IP /etc/l3mon/challenge-host.env | cut -d= -f2 | tr -d '"')"
@@ -87,5 +89,5 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 echo "the agent did not come back; the old manifest is at $MANIFEST.before-add"
-$D logs --tail 20 l3mon-challenge-host-agent-1
+$D logs --tail 20 "$AGENT"
 exit 1

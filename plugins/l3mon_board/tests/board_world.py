@@ -3,11 +3,11 @@ both kinds, studios and players), the crew's real calls to load and release it, 
 
 Not a test file. Imported by name from the tests next to it. Nothing here names a real event: the words are made up.
 """
-import calendar
 import datetime
 from types import SimpleNamespace
 
 from freezegun import freeze_time
+from l3mon_testday import epoch
 
 from CTFd.cache import clear_challenges, clear_standings
 from CTFd.models import Challenges, Solves, Teams, Users, db
@@ -20,7 +20,7 @@ PROGRAMMES = "/api/v1/l3mon/admin/programmes"
 RELEASE = "/api/v1/l3mon/admin/release"
 BOARD = "/api/v1/l3mon/board"
 TICKS = "/api/v1/l3mon/ticks"
-T_START = calendar.timegm(datetime.datetime(2026, 11, 28, 3, 30, 0).timetuple())  # 09:00 IST
+T_START = epoch(3, 30)  # 09:00 IST on the made-up day of the round (always after the real clock: see tests/support/l3mon_testday.py)
 T_END = T_START + 24 * 3600
 T_LIVE = T_START + 3600  # 10:00 IST
 T_LATER = T_LIVE + 2 * 3600  # 12:00 IST

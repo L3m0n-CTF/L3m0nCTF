@@ -9,13 +9,13 @@ reason. Every guard is then switched off in turn, and its check must fail: a tes
 Run through tools/run-ctfd-tests.sh:
     tools/run-ctfd-tests.sh l3mon/ctfd:dev -- -q -p no:randomly -p no:cacheprovider /l3mon_tests/l3mon_release
 """
-import calendar
 import datetime
 import os
 from types import SimpleNamespace
 
 import pytest
 from freezegun import freeze_time
+from l3mon_testday import epoch
 
 from CTFd.models import Challenges, Submissions, Tags, Users, db
 from CTFd.plugins.l3mon_release import guards
@@ -25,7 +25,7 @@ from tests.helpers import create_ctfd, destroy_ctfd, gen_challenge, gen_file, ge
 
 PROGRAMMES = "/api/v1/l3mon/admin/programmes"
 RELEASE = "/api/v1/l3mon/admin/release"
-T_START = calendar.timegm(datetime.datetime(2026, 11, 28, 3, 30, 0).timetuple())
+T_START = epoch(3, 30)  # 09:00 IST on the made-up day of the round (tests/support/l3mon_testday.py)
 T_LIVE = T_START + 3600
 
 SECRET = {"name": "Wombat Ledger", "category": "Marsupial", "description": "burrow-notes"}

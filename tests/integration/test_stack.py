@@ -13,6 +13,7 @@ next run starts clean.
 """
 from __future__ import annotations
 
+import functools
 import http.client
 import json
 import os
@@ -54,6 +55,44 @@ def container_id(service: str) -> str:
 def inspect(service: str) -> dict:
     out = subprocess.run(["docker", "inspect", container_id(service)], capture_output=True, text=True, check=True).stdout
     return json.loads(out)[0]
+
+
+@functools.lru_cache(maxsize=1)
+def project() -> str:
+    """The compose project of the stack under test, as compose itself resolves it (COMPOSE_PROJECT_NAME, else the compose file's own name). Nothing in the
+    tests assumes it is called `l3mon`: a stack started under another name (to run beside another one, or on a machine that has an old one) is tested just the same."""
+    out = compose("config", "--format", "json").stdout
+    name = json.loads(out).get("name")
+    assert name, "this docker compose does not report the project name in `config --format json`"
+    return name
+
+
+def _labelled(listing: list[str], key_label: str, key: str) -> list[str]:
+    """The names of the objects compose made for `key` in this project. Compose labels everything it creates with its project and the service, network or
+    volume key it came from; the names are built from the project (`<project>-<service>-1`, `<project>_<network>`) and so must never be written out in a test."""
+    flt = ["--filter", f"label=com.docker.compose.project={project()}", "--filter", f"label=com.docker.compose.{key_label}={key}"]
+    out = subprocess.run(["docker", *listing, *flt], capture_output=True, text=True, check=True).stdout
+    return [line.strip() for line in out.splitlines() if line.strip()]
+
+
+def container_name(service: str) -> str:
+    """The name of the (first) container of a compose service in this stack, whatever the project is called. Unlike container_id() it does not need the service
+    to belong to the overlays this process has in L3MON_OVERLAYS: the instancer, the router and the monitoring stack are looked up as they are."""
+    names = _labelled(["ps", "-a", "--format", "{{.Names}}"], "service", service)
+    assert names, f"service {service} has no container in the project {project()}; start the stack (and its overlays) first"
+    return names[0]
+
+
+def network_name(key: str) -> str:
+    """The name of a network of this stack (the key under `networks:` in the compose file)."""
+    names = _labelled(["network", "ls", "--format", "{{.Name}}"], "network", key)
+    assert names, f"network {key} does not exist in the project {project()}; start the stack first"
+    return names[0]
+
+
+def volume_names(key: str) -> list[str]:
+    """The volumes of this stack made for a key under `volumes:` (an empty list after `down -v`: a fresh platform has none)."""
+    return _labelled(["volume", "ls", "--format", "{{.Name}}"], "volume", key)
 
 
 def secret(name: str) -> str:
@@ -303,10 +342,11 @@ def test_every_container_is_unprivileged_read_only_and_limited(service):
 
 
 def test_the_database_and_the_cache_are_only_on_the_internal_network():
+    internal_name = network_name("internal")
     for service in ("db", "cache"):
         nets = set(inspect(service)["NetworkSettings"]["Networks"])
-        assert nets == {"l3mon_internal"}, (service, nets)
-    internal = json.loads(subprocess.run(["docker", "network", "inspect", "l3mon_internal"], capture_output=True, text=True, check=True).stdout)[0]
+        assert nets == {internal_name}, (service, nets)
+    internal = json.loads(subprocess.run(["docker", "network", "inspect", internal_name], capture_output=True, text=True, check=True).stdout)[0]
     assert internal["Internal"] is True
 
 

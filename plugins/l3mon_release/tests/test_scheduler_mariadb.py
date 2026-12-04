@@ -14,6 +14,7 @@ from unittest import mock
 
 import pytest
 from freezegun import freeze_time
+from l3mon_testday import at as day_at, epoch
 
 from CTFd.cache import cache
 from CTFd.models import Challenges, Notifications, db
@@ -26,9 +27,9 @@ from tests.helpers import create_ctfd, destroy_ctfd, gen_challenge, login_as_use
 URL = os.getenv("TESTING_DATABASE_URL", "")
 pytestmark = pytest.mark.skipif(not URL.startswith("mysql"), reason="needs a real MariaDB (tools/run-migration-test.sh)")
 
-DUE = datetime.datetime(2026, 11, 28, 5, 0, 0)
+DUE = day_at(5, 0)
 T_DUE = calendar.timegm(DUE.timetuple())
-T_START = calendar.timegm(datetime.datetime(2026, 11, 28, 3, 30, 0).timetuple())
+T_START = epoch(3, 30)
 WORKERS = 8
 PROGRAMMES = 6
 

@@ -8,6 +8,13 @@ from tests.helpers import create_ctfd, destroy_ctfd, gen_team, login_as_user, re
 from CTFd.models import Teams, Users, db
 from CTFd.plugins.l3mon_guard.models import Evidence
 from CTFd.plugins.l3mon_guard.policies.team_name import MSG_CHARS, MSG_TAKEN
+from CTFd.utils import set_config
+from l3mon_testday import epoch
+
+
+def _before_the_round():
+    # a captain may rename the studio until the round starts (setting l3mon_rename_locked_from, default: the qualifiers of 28 Nov 2026); here the round starts on the made-up day, after the real clock
+    set_config("l3mon_rename_locked_from", str(epoch(4, 30)))
 
 
 def _register_data(client, name, email, password="password123"):
@@ -182,6 +189,7 @@ def test_a_captain_cannot_rename_the_studio_through_the_api_past_the_name_policy
     met no rule at all: "Admin Crew", a twin of another studio, a one-character name and an invisible character all went through."""
     app = create_ctfd(user_mode="teams", enable_plugins=True)
     with app.app_context():
+        _before_the_round()
         gen_team(db, name="Omega Studio")
         client = _captain(app, "capt_one", "Captain Studio")
         for bad, why in (
@@ -208,6 +216,7 @@ def test_a_captain_cannot_rename_the_studio_through_the_api_past_the_name_policy
 def test_a_studio_made_before_a_rule_can_still_change_its_other_details():
     app = create_ctfd(user_mode="teams", enable_plugins=True)
     with app.app_context():
+        _before_the_round()
         client = _captain(app, "capt_old", "Sensible Name")
         team = Teams.query.filter_by(name="Sensible Name").first()
         team.name = "Q"  # made when a one-character name was allowed

@@ -7,6 +7,7 @@
 # Usage:
 #   tools/ops/fire_drill.sh [--url http://127.0.0.1:9093]
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/../compose-names.sh"
 
 ALERTMANAGER_URL="${1:-http://127.0.0.1:9093}"
 
@@ -39,7 +40,7 @@ AM_IMAGE="prom/alertmanager:v0.27.0@sha256:e13b6ed5cb929eeaee733479dce55e10eb3bc
 NETWORK_FLAG=()
 AM_DOCKER_URL="$ALERTMANAGER_URL"
 if [[ "$ALERTMANAGER_URL" == *"localhost"* ]] || [[ "$ALERTMANAGER_URL" == *"127.0.0.1"* ]]; then
-  NETWORK_FLAG=("--network" "l3mon_ops")
+  NETWORK_FLAG=("--network" "$(l3mon_network ops)")
   AM_DOCKER_URL="http://alertmanager:9093"
 fi
 

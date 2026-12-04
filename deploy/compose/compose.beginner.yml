@@ -58,6 +58,5 @@ services:
 
 networks:
   beginner:
-    name: l3mon_beginner
     driver: bridge
     internal: true

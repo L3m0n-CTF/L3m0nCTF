@@ -35,6 +35,23 @@ for arg in "$@"; do
   esac
 done
 
+# The compose project is never written out here: it is COMPOSE_PROJECT_NAME when that is set, and otherwise the project the running ctfd container belongs to.
+# Every service is then found by the label compose puts on it (tools/compose-names.sh), so the check works under any project name.
+# shellcheck source=../compose-names.sh
+source "$ROOT_DIR/tools/compose-names.sh"
+PROJECT="${COMPOSE_PROJECT_NAME:-}"
+if [ -z "$PROJECT" ]; then
+  _ctfd_name="$(l3mon_container ctfd 2>/dev/null || true)"
+  [ -n "$_ctfd_name" ] && PROJECT="$(l3mon_project_of "$_ctfd_name" 2>/dev/null || true)"
+fi
+
+# the id of a running container of the project's service (service as written under `services:`), or nothing
+service_cid() {
+  local filters=(--filter "label=com.docker.compose.service=$1")
+  [ -n "$PROJECT" ] && filters+=(--filter "label=com.docker.compose.project=$PROJECT")
+  MSYS_NO_PATHCONV=1 docker ps -q "${filters[@]}" 2>/dev/null | head -n 1 || true
+}
+
 PASS_COUNT=0
 FAIL_COUNT=0
 WARN_COUNT=0
@@ -86,7 +103,7 @@ check_disk_and_logs() {
 
   # Check container log rotation
   local ctfd_cid
-  ctfd_cid="$(MSYS_NO_PATHCONV=1 docker ps -q --filter "name=ctfd" 2>/dev/null | head -n 1 || true)"
+  ctfd_cid="$(service_cid ctfd)"
   if [ -n "$ctfd_cid" ]; then
     local log_opts
     log_opts="$(MSYS_NO_PATHCONV=1 docker inspect --format '{{.HostConfig.LogConfig.Options}}' "$ctfd_cid" 2>/dev/null || true)"
@@ -184,7 +201,7 @@ check_listening_ports() {
 # 5. Metadata Unreachable & Network Isolation
 check_network_isolation() {
   local ctfd_cid
-  ctfd_cid="$(MSYS_NO_PATHCONV=1 docker ps -q --filter "name=ctfd" 2>/dev/null | head -n 1 || true)"
+  ctfd_cid="$(service_cid ctfd)"
   if [ -z "$ctfd_cid" ]; then
     record "SKIP" "metadata_block" "ctfd container not running" "Start compose stack: tools/compose.sh up -d"
     return
@@ -212,11 +229,17 @@ except Exception:
 
 # 6. Docker Compose Services Healthy
 check_compose_services() {
+  if [ -z "$PROJECT" ]; then
+    record "FAIL" "compose_services" "No compose project with a ctfd container was found (set COMPOSE_PROJECT_NAME if there is more than one project here)" "tools/compose.sh up -d --wait"
+    return
+  fi
+
+  # one line per running container of the project: "<service>: <status>", the service read from its label and not from the container's name
   local running_services
-  running_services="$(MSYS_NO_PATHCONV=1 docker ps --filter "label=com.docker.compose.project=l3mon" --format '{{.Names}}: {{.Status}}' 2>/dev/null || true)"
+  running_services="$(MSYS_NO_PATHCONV=1 docker ps --filter "label=com.docker.compose.project=$PROJECT" --format '{{.Label "com.docker.compose.service"}}: {{.Status}}' 2>/dev/null | tr -d '\r' || true)"
 
   if [ -z "$running_services" ]; then
-    record "FAIL" "compose_services" "No l3mon compose containers running" "tools/compose.sh up -d --wait"
+    record "FAIL" "compose_services" "No containers of the compose project '$PROJECT' are running" "tools/compose.sh up -d --wait"
     return
   fi
 
@@ -224,10 +247,10 @@ check_compose_services() {
   local unhealthy_list=""
 
   for svc in ctfd db cache nginx; do
-    if ! echo "$running_services" | grep -q "$svc"; then
+    if ! echo "$running_services" | grep -q "^$svc: "; then
       all_healthy=false
       unhealthy_list+="$svc (missing) "
-    elif echo "$running_services" | grep "$svc" | grep -qiE "unhealthy|restarting|dead"; then
+    elif echo "$running_services" | grep "^$svc: " | grep -qiE "unhealthy|restarting|dead"; then
       all_healthy=false
       unhealthy_list+="$svc (unhealthy) "
     fi
@@ -276,7 +299,7 @@ check_backup_freshness() {
 # 8. Mail Queue Empty
 check_mail_queue() {
   local relay_cid
-  relay_cid="$(MSYS_NO_PATHCONV=1 docker ps -q --filter "name=mail-relay" 2>/dev/null | head -n 1 || true)"
+  relay_cid="$(service_cid mail-relay)"
   if [ -n "$relay_cid" ]; then
     local metrics
     metrics="$(MSYS_NO_PATHCONV=1 docker exec "$relay_cid" /opt/venv/bin/python -c '
@@ -309,7 +332,7 @@ check_maintenance_mode() {
   fi
 
   local nginx_cid
-  nginx_cid="$(MSYS_NO_PATHCONV=1 docker ps -q --filter "name=nginx" 2>/dev/null | head -n 1 || true)"
+  nginx_cid="$(service_cid nginx)"
   if [ -n "$nginx_cid" ]; then
     if MSYS_NO_PATHCONV=1 docker exec "$nginx_cid" test -f /etc/l3mon/maintenance 2>/dev/null; then
       flag_active=true
@@ -326,7 +349,7 @@ check_maintenance_mode() {
 # 9b. The crew-only switch is open: with it closed the real players cannot reach the channel pages
 check_crew_only_switch() {
   local nginx_cid state=""
-  nginx_cid="$(MSYS_NO_PATHCONV=1 docker ps -q --filter "name=nginx" 2>/dev/null | head -n 1 || true)"
+  nginx_cid="$(service_cid nginx)"
   if [ -n "$nginx_cid" ]; then
     state="$(MSYS_NO_PATHCONV=1 docker exec "$nginx_cid" sh -c "grep -v '^#' /etc/nginx/snippets/crew-only.conf | tr -d ' ;' | grep -m1 '^default'" 2>/dev/null || true)"
   fi

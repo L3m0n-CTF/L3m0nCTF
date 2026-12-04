@@ -255,7 +255,7 @@ def test_challenge_host_compose_properties():
     assert agent.get("cap_drop") == ["ALL"]
     assert "no-new-privileges:true" in agent.get("security_opt", [])
     assert agent.get("environment", {}).get("INSTANCER_AGENT_MODE") == "1"
-    assert agent.get("environment", {}).get("ROUTER_CONTAINER_NAME") == "l3mon-challenge-host-router-1"
+    assert agent.get("environment", {}).get("ROUTER_CONTAINER_NAME") == f"{data['name']}-router-1"  # the router of this project, not a fixed name
     assert int(agent.get("mem_limit")) == 268435456 or agent.get("mem_limit") == "256m"  # 256MB
     assert agent.get("pids_limit") == 128
 

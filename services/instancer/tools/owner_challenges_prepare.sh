@@ -6,6 +6,8 @@
 set -euo pipefail
 ROOT="${1:?usage: owner_challenges_prepare.sh <folder with asis/ and adapted/>}"
 D="sudo docker"
+source "$(dirname "${BASH_SOURCE[0]}")/../../../tools/compose-names.sh"
+AGENT="$(DOCKER="$D" l3mon_container agent)"  # the agent of this host, whatever the compose project is called
 MANIFEST=/etc/l3mon/challenges.toml
 
 # TEST HOST ONLY. The host's isolation firewall drops all traffic to 169.254.169.254, which is also Google's DNS resolver, so a build on Docker's default
@@ -61,11 +63,11 @@ sudo sed -i '/^# ---- owner challenges/,$d' "$MANIFEST"
 } | sudo tee -a "$MANIFEST" > /dev/null
 sudo chmod 0644 "$MANIFEST"
 
-$D restart l3mon-challenge-host-agent-1 > /dev/null
+$D restart "$AGENT" > /dev/null
 for i in $(seq 1 30); do
   TOKEN="$(sudo cat /etc/l3mon/secrets/INSTANCER_TOKEN)"
   BIND="$(sudo grep ^HOST_PRIVATE_BIND_IP /etc/l3mon/challenge-host.env | cut -d= -f2 | tr -d '"')"
   if curl -sf -m 3 -H "Authorization: Bearer $TOKEN" "http://$BIND:8300/v1/capacity" > /dev/null; then echo "agent is back and has read the manifest"; exit 0; fi
   sleep 1
 done
-echo "the agent did not come back"; $D logs --tail 20 l3mon-challenge-host-agent-1; exit 1
+echo "the agent did not come back"; $D logs --tail 20 "$AGENT"; exit 1
