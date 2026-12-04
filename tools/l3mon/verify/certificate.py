@@ -305,10 +305,15 @@ def _print_one(browser: str, work: Path, n: int, page_html: str, iso_date: str) 
     return _stamp(pdf, iso_date)
 
 
-def render(jobs: dict[str, tuple[str, str]], *, browser: str | None = None, workers: int | None = None) -> dict[str, bytes]:
-    """jobs: code -> (print page HTML, Issue Date). Returns code -> PDF bytes. Several browsers print at once."""
+def render(jobs: dict[str, tuple[str, str]], *, browser: str | None = None, workers: int | None = None, printer=None) -> dict[str, bytes]:
+    """jobs: code -> (print page HTML, Issue Date). Returns code -> PDF bytes. Several browsers print at once.
+
+    printer: a function (code, page HTML, Issue Date) -> PDF bytes that stands in for the browser (no browser is looked for or run). The platform's
+    correction command (admin.py) uses it to hand in the PDF a person made on his own computer; a printer that refuses a code stops the whole build."""
     if not jobs:
         return {}
+    if printer is not None:
+        return {code: printer(code, page_html, iso) for code, (page_html, iso) in sorted(jobs.items())}
     browser = browser or find_browser()
     workers = workers or max(1, min(4, (os.cpu_count() or 2) - 1))
     with tempfile.TemporaryDirectory(prefix="l3mon-cert-") as tmp:
