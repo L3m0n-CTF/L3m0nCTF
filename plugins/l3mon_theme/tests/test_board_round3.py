@@ -6,7 +6,7 @@
   * the hook costs nothing on other paths (0 statements);
   * the redirect happens before CTFd's 403 (with the hook disabled, player gets 403).
 
-Run through tools/run-ctfd-tests.sh (see docs/deploy/theme-slices.md):
+Run through tools/run-ctfd-tests.sh:
     env -u MSYS_NO_PATHCONV L3MON_MOUNT_PLUGINS=1 tools/run-ctfd-tests.sh l3mon/ctfd:dev -- -q -p no:randomly -p no:cacheprovider /l3mon_tests/l3mon_theme/test_board_round3.py
 """
 import re

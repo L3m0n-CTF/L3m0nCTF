@@ -1,81 +1,57 @@
-# L3m0nCTF 2026
+# L3m0nCTF platform
 
-Platform, infrastructure and documentation for **L3m0nCTF**, the annual flagship Capture-The-Flag event of Amrita Vishwa Vidyapeetham, Coimbatore Campus, hosted by TIFAC-CORE in Cyber Security.
+The platform and infrastructure behind **L3m0nCTF**, the flagship Capture-The-Flag event of Amrita Vishwa Vidyapeetham, Coimbatore Campus, hosted by TIFAC-CORE in Cyber Security.
 
-> **Status: the build is under way.** The platform foundation (SP0) is done and tested: the hardened CTFd 3.8.8 image, our plugin skeleton, the Docker Compose stack, backup and restore with a rehearsed drill, and a CI pipeline. Live status and the decision log are in [PROGRESS.md](PROGRESS.md); every check that was run is recorded in the [verification log](docs/deploy/verification-log.md).
+It is the official CTFd 3.8.8, hardened, extended by plugins and a theme only (CTFd's own code is untouched), and surrounded by everything a 24-hour event with several hundred players needs: per-team challenge instances with per-team flags, monitoring, backups, a crew control room and a certificate verification portal. Clone it, give it its settings and secrets, and it runs.
 
-## The event
+## What is in the box
 
-| | |
+| Part | What it does |
 |---|---|
-| Edition | 2026 |
-| Theme | Popular Indian cartoons, told through an original "homage" cast (parody names, original art) |
-| Prelims | Online, Jeopardy-style, 12 hours, **28 November 2026, 10:00 to 22:00 IST** (changed on 2026-10-10; it was 24 hours from 09:00 IST) |
-| Finals | Jeopardy-style for teams selected from the prelims; platform hosted online, finalists on campus |
-| Scale target | 250+ teams, 150 to 200 challenges across both rounds, about 30 challenge authors |
-| Rating | Listed on [CTFtime](https://ctftime.org/) |
-| Tracks | Web, pwn, reverse, crypto, forensics, misc, OSINT, plus AI/LLM security, blockchain/Web3 and hardware/IoT/RF |
+| `docker/ctfd` | The platform image: official CTFd 3.8.8, upgraded libraries, our plugins and theme. Built and scanned in CI. |
+| `plugins/` | Twelve CTFd plugins: the broadcast-style board and Guide (`l3mon_board`), release control for channels and programmes (`l3mon_release`), scoring with revoke, restore and bonus (`l3mon_scoring`), per-team instances and dynamic flags (`l3mon_instances`), anti-abuse (`l3mon_guard`), sign-in with Google and CTFtime (`l3mon_auth`, `l3mon_ctftime`), the story overlay (`l3mon_story`), certificates (`l3mon_certificates`), operations endpoints (`l3mon_ops`), the theme glue (`l3mon_theme`) and the base (`l3mon_core`). |
+| `ui/theme` | The platform's look, as one CTFd theme. |
+| `services/instancer` | The challenge instancer: starts one container per team on one or many challenge hosts, routes players to it (web and raw TCP), enforces limits, stops it on time. |
+| `deploy/` | Docker Compose stack in layers (base, production, instancer, operations, identity, verify, beginner), nginx, MariaDB and Redis settings, Prometheus, Alertmanager, Grafana, Loki and Promtail, the challenge-host bootstrap. |
+| `tools/` | `python -m l3mon`: settings and secrets, the repository hygiene scanner, the pre-flight check, the rehearsal switch, certificates; shell tools for backup and restore, pulling backups to a laptop, state export and import, the crew gate, maintenance mode and image checks. |
+| `config/` | Public examples of the event settings, the instancer's hosts and challenges, and the backup recipients. |
+| `tests/` | Integration tests of the running stack, the restore drill, load and browser checks. |
+| `docs/` | The runbooks the crew uses during an event, the deployment guides, the security notes. |
 
-## What we are building
+## Quick start (on your own computer)
 
-A CTFd-derived platform that keeps what CTFd already does well (teams, scoring, admin, REST API, challenge authoring workflow) and fixes what hurt last year: load and outages, challenge hosting, cheating and abuse, and a look that is hard to customise. It should not look like CTFd. It carries a story overlay: challenges stay independently solvable, and every solve unlocks lore and moves a progress meter toward the event's ultimate goal.
+You need Docker with Compose v2, Python 3.11 or newer and Git. On Windows use Git Bash.
 
-## Work plan
-
-| # | Task | Status |
-|---|------|--------|
-| 1 | Analyse CTFd core and last year's platform | done, option A approved |
-| 2 | Survey story-driven CTFs, propose five story chains | done, story chosen (details private) |
-| 3 | Layout and UX brainstorm | done: direction, shell and all eleven page concepts approved (details private) |
-| 4 | Build and verify the platform | in progress: SP0 foundation done (see below); the sign-in, challenge and board pages, the story overlay, the instancer and the CTFtime sign-in and feed follow |
-
-## Findings
-
-Task 1 (platform analysis) is written up in [docs/analysis](docs/analysis):
-
-- [CTFd 3.8.x: how it works and where it strains](docs/analysis/01-ctfd-core.md)
-- [Last year's platform: what was built and what hurt](docs/analysis/02-last-year-fork.md)
-- [Platform options and recommendation](docs/analysis/03-options-and-recommendation.md) (option A, CTFd 3.8.x extended, approved)
-
-Headlines:
-
-- Upstream CTFd is at 3.8.8 (2026-10-02, Apache-2.0). It is a sound engine to extend. The strains sit around it: single-worker defaults, a scoreboard cache cleared on every flag submission, IP-keyed rate limits, no event stream and no per-team instances.
-- Last year's fork left core untouched and shipped four themes and seven plugins. It ran one worker behind an nginx that served every asset through Python, and gave the web container the Docker socket.
-- Recommendation: keep CTFd as the engine, extend it by plugin and theme only, and build a hardened deployment, an external instancer, an event stream and an abuse layer around it.
-
-Task 2 (story research) has a public precedent survey in [docs/research](docs/research):
-
-- [Story-driven CTFs: a survey](docs/research/ctf-story-survey.md). About 25 events and formats, the patterns the field has converged on, lessons for an open-board overlay, and the gaps where an original story can stand out.
-- [Hosting on CTFtime: requirements and what we must build](docs/research/ctftime-requirements.md). How listing works, the eligibility rules, the JSON scoreboard feed, OAuth2, rating and weight, a compliance checklist mapped to backlog items, and the questions to put to CTFtime.
-- [CTFtime OAuth and the live JSON feed](docs/research/ctftime-oauth-and-live-feed.md). What CTFtime offers and what is real, what stock CTFd does, the plan for a static live feed and a "Login with CTFtime" plugin, operational gotchas, and the questions to ask CTFtime.
-- [Sign-in methods: email, Google and CTFtime](docs/research/sign-in-methods.md). The three ways to sign in, what each needs, the rules that keep accounts safe, and how the plugin is built.
-- The five story pitches contain the plot, so they stay out of this public repo.
-
-Task 4 (build) starts from a design spec:
-
-- [Platform build design](docs/superpowers/specs/2026-10-04-platform-build-design.md). Architecture, sub-projects SP0 to SP10, the small parts of a complete site (error contract, busy mode, account gates, info pages), build calendar, scope tiers, how "verified end to end" is defined, risks and the decisions needed. The technology is a proposal: the department's leadership decides.
-- A four-page plain-language proposal for leadership, with diagrams and screenshots, lives in the private repo because the screenshots show the unreleased visual theme.
-- A challenge author kit (templates, a one-command checker, CI and guides for the roughly 30 authors) is built in the private repo, because it holds challenge sources. Nine challenges the owner wrote earlier were adapted to it.
-
-## Run it and check it
-
-- [Running the platform on your own computer](docs/deploy/local.md): from a fresh clone to a working stack, day-to-day commands, every check and what it proves.
-- [Dependency upgrades and the advisories that remain](docs/security/dependency-bumps.md): what we upgraded in the official CTFd image, what could not be upgraded and why, and what stops each remaining advisory.
-- [Verification log](docs/deploy/verification-log.md): a dated record of every check that was run, with its command and result.
-- [Go-live inputs](docs/deploy/go-live-inputs.md): what is hostable today, what is not, and what we need from the owner to go live.
-- [CTFtime endpoints](docs/ctftime-endpoints.md): the addresses and values for the CTFtime registration form.
-
-```
-docker/ctfd/      the platform image (official CTFd 3.8.8 + upgraded libraries + our plugin and theme)
-plugins/          our CTFd plugins            ui/theme/    our CTFd theme
-deploy/           Docker Compose stack, nginx, MariaDB and Redis settings
-tools/            the settings and secrets tool, the hygiene scanner, backup and restore, image checks
-tests/            integration tests of the running stack and the restore drill
-config/           the public example of the event settings
-docs/             research, analysis, the build design, plans, security notes, deployment notes
+```bash
+git clone https://github.com/L3m0n-CTF/L3m0nCTF.git && cd L3m0nCTF
+(cd tools && python -m l3mon secrets generate --dir ../.secrets \
+  && python -m l3mon config render ../config/event.example.toml --out ../deploy/compose/generated)
+docker build -f docker/ctfd/Dockerfile -t l3mon/ctfd:dev .
+tools/compose.sh up -d --wait
 ```
 
-## Repository conventions
+Open <http://localhost:8080/>. [docs/deploy/local.md](docs/deploy/local.md) explains each step, the day-to-day commands and every check.
 
-- Every change lands on `pre-deployment` first. `main` only receives work that has been tested there and approved.
-- This repository is public. It must never contain flags, challenge solutions, secrets, database dumps or unreleased story material. Those live in the private repository `sivaahari/L3m0nCTF-challenges`, which is checked out locally at `private/` (ignored here).
+## Documentation
+
+- **Running an event:** the [runbooks](docs/runbooks) are numbered by situation: event start, app down, database recovery, scoreboard freeze, instance purge, secret rotation, rollback, maintenance, rehearsal, the activity log, the crew gate, the verification portal and more. [Runbook 14](docs/runbooks/14-who-to-call.md) is the escalation directory.
+- **Deploying:** [platform-deployment.md](docs/deploy/platform-deployment.md) (a single host behind Cloudflare), [instancer.md](docs/deploy/instancer.md) and [challenge-host/README.md](deploy/challenge-host/README.md) (challenge hosts), [operations.md](docs/deploy/operations.md) (monitoring and backups), [identity.md](docs/deploy/identity.md), [production-checklist.md](docs/deploy/production-checklist.md).
+- **Challenge authors:** [docs/authors](docs/authors) explains how to turn a challenge into an image and put it on air.
+- **Security:** [dependency upgrades and the advisories that remain](docs/security/dependency-bumps.md) and the [instancer threat model](docs/security/instancer-threat-model.md).
+
+## Checks
+
+```bash
+(cd tools && PYTHONPATH=.. python -m pytest tests -q)        # tool tests, no Docker needed
+python -m pytest services/instancer/tests -q               # instancer tests
+tools/run-ctfd-tests.sh l3mon/ctfd:dev -- -q /l3mon_tests  # plugin tests, inside the image
+(cd tools && python -m l3mon hygiene --root .. --history)  # no flags, secrets or dumps in the files or the history
+```
+
+CI runs all of these, scans the image and the pinned third-party images, and runs the integration tests and the restore drill against a real stack (`.github/workflows/ci.yml`).
+
+## Conventions
+
+- This repository is public. It never contains flags, challenge sources or solutions, secrets, database dumps or unreleased material; the hygiene scanner checks that on every change. Those live in a private repository.
+- Secrets are generated per machine (`python -m l3mon secrets generate`) and kept in `.secrets/`, which is ignored. Nothing in the repository is a working credential.
+- Every change goes through a pull request into `pre-deployment`, the default branch. Release tags are cut from it after the checks pass.

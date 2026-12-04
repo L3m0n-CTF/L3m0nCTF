@@ -16,10 +16,11 @@ import pytest
 from CTFd.models import Notifications, Teams, Users, db
 from CTFd.plugins.l3mon_core.models import Note
 from board_world import BOARD, T_LIVE, TICKS, clock, join_client, make_app, started, team_client, world
+from l3mon_testday import at as day_at
 from tests.helpers import destroy_ctfd, login_as_user, register_user
 
 LIST = "/api/v1/notifications"
-T0 = datetime.datetime(2026, 11, 28, 5, 0, 0)
+T0 = day_at(5, 0)  # half an hour after T_LIVE, on the made-up day of the round
 
 
 def at(minutes=0, micro=0):

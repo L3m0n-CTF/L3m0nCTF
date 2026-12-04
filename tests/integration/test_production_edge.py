@@ -32,7 +32,6 @@ CREW = "crew.l3m0nctf.xyz"
 FIXTURES = t.ROOT / "tests" / "integration" / "fixtures"
 FOLDER = FIXTURES / "tls-run"
 NOBODY = FIXTURES / "admin-nets-nobody.conf"
-NETWORK = "l3mon_edge"
 
 
 def openssl(*args):
@@ -71,7 +70,7 @@ def edge():
     docker("rm", "-f", NAME, check=False)
     root = t.ROOT.as_posix()
     docker(
-        "run", "-d", "--name", NAME, "--network", NETWORK, "-p", f"127.0.0.1:{PORT}:8443",
+        "run", "-d", "--name", NAME, "--network", t.network_name("edge"), "-p", f"127.0.0.1:{PORT}:8443",
         "-e", f"PLATFORM_HOST={HOST}", "-e", f"EXTRA_HOST={CREW}", "-e", "NGINX_ENTRYPOINT_QUIET_LOGS=1",
         "--read-only", "--tmpfs", "/tmp", "--tmpfs", "/var/cache/nginx", "--tmpfs", "/etc/nginx/conf.d:uid=101,gid=101,mode=755",
         "-v", f"{root}/deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro",

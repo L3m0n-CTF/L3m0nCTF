@@ -1,6 +1,6 @@
 """The pictures and the icon are served at the addresses the pages use (SP6 plumbing).
 
-Run through tools/run-ctfd-tests.sh with the working-tree theme and plugins mounted (see docs/deploy/theme-slices.md).
+Run through tools/run-ctfd-tests.sh with the working-tree theme and plugins mounted (see tools/run-ctfd-tests.sh).
 """
 import os
 import re

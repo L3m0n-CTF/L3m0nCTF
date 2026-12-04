@@ -5,7 +5,7 @@ settings, for a made-up studio on a live event window: the theme's board and pro
 bell's page, the files the pages name, and the gates for a visitor.
 
 Same prerequisites and runner as test_board.py, whose world (an event window around the present, one channel, three programmes, two studios) it
-uses as it is. Needs the image rebuilt after the theme was exported (docs/deploy/theme-slices.md).
+uses as it is. Needs the image rebuilt after the theme was exported.
 
 Run:  L3MON_TEST_PORT=8080 python -m pytest tests/integration/test_theme_a.py -q -p no:randomly
 """

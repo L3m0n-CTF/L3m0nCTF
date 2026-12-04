@@ -75,8 +75,7 @@ def test_a_destroyed_platform_comes_back_from_a_backup(tmp_path):
 
     # 3. destroy everything, volumes included, and start from nothing
     t.compose("down", "-v", timeout=300)
-    volumes = subprocess.run(["docker", "volume", "ls", "--format", "{{.Name}}"], capture_output=True, text=True).stdout
-    assert "l3mon_dbdata" not in volumes and "l3mon_uploads" not in volumes
+    assert not t.volume_names("dbdata") and not t.volume_names("uploads"), "down -v must remove the database and uploads volumes"
     t.compose("up", "-d", "--wait", "--wait-timeout", "300", timeout=600)
     status, _, _ = t.request(f"/api/v1/pages/{page_id}", headers=api)
     assert status != 200, "a fresh platform must not have the page"

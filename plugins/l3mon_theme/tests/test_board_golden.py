@@ -5,7 +5,7 @@ golden/board-pairs.json is written by the private repository's tools/golden-boar
 next to what the real board plugin would send for the same viewer in the same moment, in the REAL shape: each channel has a database id that
 differs from its number (`no`), a programme points at its channel's database id. The builders must turn the second into the first.
 
-Run through tools/run-ctfd-tests.sh (see docs/deploy/theme-slices.md); the builders need no database.
+Run through tools/run-ctfd-tests.sh; the builders need no database.
 """
 import copy
 import json

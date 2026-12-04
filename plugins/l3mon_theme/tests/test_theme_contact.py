@@ -4,7 +4,7 @@ The two settings reach the platform as L3MON_CONTACT_EMAIL and L3MON_DISCORD_URL
 "Contact: announced soon" on every page of a live event, which looks unfinished. A value that is not a plain address (it goes into a mailto link and a
 link that opens a new tab) is ignored, never printed.
 
-Run through tools/run-ctfd-tests.sh with the working-tree theme and plugins mounted (see docs/deploy/theme-slices.md).
+Run through tools/run-ctfd-tests.sh with the working-tree theme and plugins mounted (see tools/run-ctfd-tests.sh).
 """
 import re
 

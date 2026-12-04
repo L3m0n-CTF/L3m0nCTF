@@ -175,7 +175,7 @@ def test_grafana_health_datasources_and_dashboards():
 @pytest.mark.overlays
 def test_loki_ready_status():
     """Verify Loki log store answers /ready with 'ready'."""
-    cmd = ["docker", "exec", "l3mon-loki-1", "wget", "-qO-", "http://127.0.0.1:3100/ready"]
+    cmd = ["docker", "exec", t.container_name("loki"), "wget", "-qO-", "http://127.0.0.1:3100/ready"]
     out = ""
     for _ in range(30):  # Loki answers 503 for a while after it starts and while the machine is busy (integration audit: ten tries of a second were too few)
         done = subprocess.run(cmd, capture_output=True, text=True, timeout=10)

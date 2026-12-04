@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import http.client
 import json
+import os
 import secrets
 import socket
 import subprocess
@@ -41,8 +42,8 @@ class Cfg:
     router_token = ""
     domain = "l3m0nctf.xyz"
     tcp_host = "127.0.0.1"
-    agent_container = "l3mon-challenge-host-agent-1"
-    router_container = "l3mon-challenge-host-router-1"
+    agent_container = ""  # found by its compose labels in main(): the proof never assumes what the compose project is called
+    router_container = ""
     platform_ip = "10.10.0.2"
     host_ip = "10.10.0.3"
 
@@ -75,6 +76,20 @@ def docker(*args: str, check_rc: bool = False) -> str:
     if check_rc and r.returncode != 0:
         raise RuntimeError(f"docker {' '.join(args)}: {r.stderr.strip()}")
     return r.stdout.strip()
+
+
+def compose_container(service: str, project: str = "") -> str:
+    """The name of the container of a compose service on this host. Compose names a container after its project, which can be anything (COMPOSE_PROJECT_NAME, -p),
+    but it labels it with the project and the service, and those do not change: look it up by them."""
+    filters = ["--filter", f"label=com.docker.compose.service={service}"]
+    if project:
+        filters += ["--filter", f"label=com.docker.compose.project={project}"]
+    names = [n for n in docker("ps", "-a", *filters, "--format", "{{.Names}}").split() if n]
+    if not names:
+        raise SystemExit(f"no container of the compose service '{service}' is on this host{' in the project ' + project if project else ''}: is the challenge host's stack up?")
+    if len(names) > 1 and not project:
+        raise SystemExit(f"more than one container is the compose service '{service}' ({', '.join(names)}): say which project with --project (or COMPOSE_PROJECT_NAME)")
+    return names[0]
 
 
 def api(method: str, path: str, body: dict | None = None, token: str | None = None, raw: bytes | None = None, timeout: float = 60.0):
@@ -738,6 +753,7 @@ def main() -> int:
     ap.add_argument("--tcp-host", default=own_ip)
     ap.add_argument("--platform-ip", default="10.10.0.2")
     ap.add_argument("--host-ip", default=own_ip)
+    ap.add_argument("--project", default=os.environ.get("COMPOSE_PROJECT_NAME", ""), help="the compose project of the host's stack (default: COMPOSE_PROJECT_NAME, else the only one there is)")
     ap.add_argument("--only", default="", help="comma-separated group names")
     ap.add_argument("--list", action="store_true")
     args = ap.parse_args()
@@ -745,6 +761,8 @@ def main() -> int:
         print(", ".join(GROUPS))
         return 0
     Cfg.agent = args.agent.rstrip("/")
+    Cfg.agent_container = compose_container("agent", args.project)
+    Cfg.router_container = compose_container("router", args.project)
     u = urllib.parse.urlparse(args.router)
     Cfg.router_host, Cfg.router_port = u.hostname or "127.0.0.1", u.port or 8080
     Cfg.token, Cfg.router_token = read(args.token_file), read(args.router_token_file)

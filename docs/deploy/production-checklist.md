@@ -3,7 +3,7 @@
 The development stack ([local guide](local.md)) is safe on one laptop. These are the things that are **not** done by it and
 must be decided and tested for the real deployment on Google Cloud behind Cloudflare (sub-project SP9). Most came from the
 independent audit of the platform foundation. Each line says how to prove it; a line is done only when its proof has been run
-and written in the [verification log](verification-log.md).
+and written in the event's own log.
 
 ## 1. The edge: Cloudflare and the origin
 

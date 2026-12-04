@@ -2,7 +2,7 @@
 show what the viewer may see and nothing else, and meet the gates CTFd gives.
 
 The world is the board plugin's made-up one (three channels, seven programmes; one of the street's is held back, one of the snack square's needs
-a solve first). Run through tools/run-ctfd-tests.sh (see docs/deploy/theme-slices.md):
+a solve first). Run through tools/run-ctfd-tests.sh:
     env -u MSYS_NO_PATHCONV L3MON_MOUNT_PLUGINS=1 tools/run-ctfd-tests.sh l3mon/ctfd:dev -- -q -p no:randomly -p no:cacheprovider /l3mon_tests/l3mon_theme/test_board_pages.py
 """
 import html as htmllib

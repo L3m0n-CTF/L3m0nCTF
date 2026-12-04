@@ -1,6 +1,6 @@
 """The human check on the theme's pages (SP6 plumbing): the value, and the sign-in page that draws the widget.
 
-Run through tools/run-ctfd-tests.sh with the working-tree theme and plugins mounted (see docs/deploy/theme-slices.md).
+Run through tools/run-ctfd-tests.sh with the working-tree theme and plugins mounted (see tools/run-ctfd-tests.sh).
 Cloudflare's published always-pass test keys are used; nothing is sent anywhere (the widget is only markup here).
 """
 import logging
