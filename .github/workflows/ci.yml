@@ -79,7 +79,7 @@ jobs:
       - name: Shell scripts (shellcheck, warnings and errors)
         run: >
           docker run --rm -v "$PWD:/mnt" -w /mnt "$SHELLCHECK_IMAGE" --severity=warning -x
-          docker/ctfd/l3mon-entrypoint.sh docker/ctfd/l3mon-env.sh docker/ctfd/l3mon-run.sh
+          docker/ctfd/l3mon-entrypoint.sh docker/ctfd/l3mon-env.sh docker/ctfd/l3mon-quickstart.sh docker/ctfd/l3mon-run.sh
           tools/backup.sh tools/compose.sh tools/restore.sh tools/run-ctfd-tests.sh tools/verify-image.sh tools/export-state.sh tools/import-state.sh
           deploy/challenge-host/bootstrap.sh tools/tests/firewall_experiment.sh tools/ops/gate.sh tools/ops/crew-gate.sh tools/ops/activity-triggers.sh
           tools/ops/verify-publish.sh
@@ -92,6 +92,7 @@ jobs:
         run: |
           tools/compose.sh config -q
           L3MON_ENV=dev tools/compose.sh config -q
+          docker compose config -q
 
   image:
     # The platform image: its properties, the packages inside it, and a vulnerability scan against the reviewed list.
@@ -219,6 +220,40 @@ jobs:
       - name: Remove the stack
         if: always()
         run: tools/compose.sh down -v
+
+  quickstart:
+    # The quick start: the root compose.yaml, started the way a stranger would start it from a fresh clone (the image is built from the repository), then
+    # walked through by tools/quickstart_check.py (the organiser makes a team, participants and a challenge, a participant plays). Nothing is generated
+    # beforehand: the platform makes its own key and organiser password on the first start.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: Start it
+        run: docker compose up -d --build --wait --wait-timeout 300
+      - name: Walk through it
+        run: python tools/quickstart_check.py
+      - name: The password and the data survive a restart
+        run: |
+          docker compose restart
+          docker compose up -d --wait --wait-timeout 300
+          python tools/quickstart_check.py
+      - name: The quick start and the production secrets refuse each other
+        run: |
+          echo throwaway > "$RUNNER_TEMP/secret-key"
+          if out="$(docker run --rm -e L3MON_QUICKSTART=1 -v "$RUNNER_TEMP/secret-key:/run/secrets/SECRET_KEY:ro" l3mon/ctfd:L3m0n-Pl4tf0rm-v1 2>&1)"; then
+            echo "the container started although it had both"; exit 1
+          fi
+          echo "$out" | grep -q "Refusing to start"
+      - name: Logs, when something failed
+        if: failure()
+        run: docker compose logs --no-color --tail 200
+      - name: Remove it
+        if: always()
+        run: docker compose down -v
 
   plugin-suite:
     # Our own plugins' tests (about 3,000), on four workers. They shared one job with CTFd's suite on a single worker, which needed more than the 40 minutes

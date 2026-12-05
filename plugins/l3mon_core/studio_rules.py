@@ -48,8 +48,14 @@ def _bounded_int(value, default, low, high):
 
 
 def rename_locked_from() -> int:
-    """UTC epoch seconds from which a captain can no longer rename a studio. The crew can move it (the setting `l3mon_rename_locked_from`)."""
-    return _bounded_int(get_config(RENAME_LOCK_KEY), DEFAULT_RENAME_LOCKED_FROM, _MIN_EPOCH, _MAX_EPOCH)
+    """UTC epoch seconds from which a captain can no longer rename a studio. The crew can move it (the setting `l3mon_rename_locked_from`).
+    With manual accounts (the bare platform) the default has no date in it: the lock is as far away as the setting allows."""
+    from flask import current_app
+
+    from CTFd.plugins.l3mon_core.manual_accounts import switched_on
+
+    default = _MAX_EPOCH if switched_on(current_app) else DEFAULT_RENAME_LOCKED_FROM
+    return _bounded_int(get_config(RENAME_LOCK_KEY), default, _MIN_EPOCH, _MAX_EPOCH)
 
 
 def removals_per_day() -> int:

@@ -1,0 +1,34 @@
+# The L3m0nCTF platform with nothing around it: one container, the database and the files in one Docker volume.
+# No mail, no outside service, no date. The organisers make every team and every participant in CTFd's admin pages.
+#
+#   docker compose up -d --build        first time: builds the image from this repository (a few minutes), then starts it
+#   docker compose ps                   wait until the status says "healthy" (about a minute)
+#   docker compose exec ctfd cat /data/quickstart/admin_password
+#
+# then open http://127.0.0.1:8000 and sign in as "admin". Step by step: docs/deploy/quickstart.md
+#
+# Everything below can be changed from a file named .env next to this one (see .env.example). This is for a laptop, a demo and a rehearsal; the real
+# event runs from deploy/compose (MariaDB, Redis, HTTPS, the instancer) and never from this file.
+name: l3mon-quickstart
+
+services:
+  ctfd:
+    # The release image's name. Docker wants the repository part in lower case, so the name L3m0n-Pl4tf0rm-v1 is the tag.
+    image: l3mon/ctfd:L3m0n-Pl4tf0rm-v1
+    build:
+      context: .
+      dockerfile: docker/ctfd/Dockerfile
+    environment:
+      L3MON_QUICKSTART: "1"
+      EVENT_NAME: ${EVENT_NAME:-L3m0nCTF}
+      ADMIN_NAME: ${ADMIN_NAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    volumes:
+      - data:/data
+    # Loopback only: nobody else on the network can reach it. L3MON_BIND=0.0.0.0 in .env opens it to the network (a classroom, a second laptop).
+    ports:
+      - "${L3MON_BIND:-127.0.0.1}:${L3MON_PORT:-8000}:8000"
+    restart: unless-stopped
+
+volumes:
+  data:

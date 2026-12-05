@@ -38,9 +38,12 @@ RUN find /opt/CTFd/CTFd/plugins/l3mon_* /opt/CTFd/CTFd/themes/l3mon -type d -exe
 
 # Reads secrets from files before starting CTFd, and the container health check.
 COPY --chown=root:root --chmod=644 docker/ctfd/l3mon-env.sh /usr/local/lib/l3mon-env.sh
+COPY --chown=root:root --chmod=644 docker/ctfd/l3mon-quickstart.sh /usr/local/lib/l3mon-quickstart.sh
 COPY --chown=root:root --chmod=755 docker/ctfd/l3mon-entrypoint.sh /usr/local/bin/l3mon-entrypoint
 COPY --chown=root:root --chmod=755 docker/ctfd/l3mon-run.sh /usr/local/bin/l3mon-run
 COPY --chown=root:root --chmod=644 docker/ctfd/healthcheck.py /usr/local/lib/l3mon-healthcheck.py
+# The quick start keeps its database and files in /data (a Docker volume made from this folder takes its owner, 1001). Production never writes here.
+RUN mkdir -p /data && chown 1001:1001 /data && chmod 750 /data
 ENTRYPOINT ["/usr/local/bin/l3mon-entrypoint"]
 ENV PYTHONDONTWRITEBYTECODE=1
 

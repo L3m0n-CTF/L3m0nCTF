@@ -45,6 +45,10 @@ def load(app):
     install_log_redaction()  # a submitted flag is not written to the application log
     install_player_locks(app)  # joining a studio and unlocking a hint wait for each other (the studio's row is locked first)
 
+    from CTFd.plugins.l3mon_core.manual_accounts import install as install_manual_accounts
+
+    install_manual_accounts(app)  # only with L3MON_MANUAL_ACCOUNTS: the organisers make every account, so the doors that make accounts or send mail are closed
+
     from CTFd.plugins.l3mon_core import activity
 
     activity.install()  # the activity ledger: studio changes are seen wherever they come from, and a line follows the commit that made its action real

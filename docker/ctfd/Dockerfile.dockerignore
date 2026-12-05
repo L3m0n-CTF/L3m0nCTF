@@ -3,6 +3,7 @@
 !docker/ctfd/requirements.overrides.txt
 !docker/ctfd/l3mon-entrypoint.sh
 !docker/ctfd/l3mon-env.sh
+!docker/ctfd/l3mon-quickstart.sh
 !docker/ctfd/l3mon-run.sh
 !docker/ctfd/healthcheck.py
 !plugins/
