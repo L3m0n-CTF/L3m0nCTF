@@ -1,34 +1,87 @@
-# The L3m0nCTF platform with nothing around it: one container, the database and the files in one Docker volume.
+# The standalone L3m0nCTF release uses CTFd, MariaDB and Redis.
 # No mail, no outside service, no date. The organisers make every team and every participant in CTFd's admin pages.
 #
 #   docker compose up -d --build        first time: builds the image from this repository (a few minutes), then starts it
 #   docker compose ps                   wait until the status says "healthy" (about a minute)
-#   docker compose exec ctfd cat /data/quickstart/admin_password
+#   Use the organiser password in .secrets/PRESET_ADMIN_PASSWORD.
 #
-# then open http://127.0.0.1:8000 and sign in as "admin". Step by step: docs/deploy/quickstart.md
+# then open http://127.0.0.1:8000 and sign in as "tifac-core-admin". Step by step: docs/deploy/quickstart.md
 #
-# Everything below can be changed from a file named .env next to this one (see .env.example). This is for a laptop, a demo and a rehearsal; the real
-# event runs from deploy/compose (MariaDB, Redis, HTTPS, the instancer) and never from this file.
+# Host settings go in .env (see .env.example). The full deployment files live under deploy/compose.
 name: l3mon-quickstart
 
 services:
   ctfd:
-    # The release image's name. Docker wants the repository part in lower case, so the name L3m0n-Pl4tf0rm-v1 is the tag.
-    image: l3mon/ctfd:L3m0n-Pl4tf0rm-v1
+    image: l3mon/ctfd:L3m0n-Pl4tf0rm-v2
     build:
       context: .
       dockerfile: docker/ctfd/Dockerfile
     environment:
       L3MON_QUICKSTART: "1"
       EVENT_NAME: ${EVENT_NAME:-L3m0nCTF}
-      ADMIN_NAME: ${ADMIN_NAME:-admin}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_NAME: ${ADMIN_NAME:-tifac-core-admin}
+      WORKERS: "${CTFD_WORKERS:-4}"
+      DATABASE_PROTOCOL: mysql+pymysql
+      DATABASE_HOST: db
+      DATABASE_USER: ctfd
+      DATABASE_NAME: ctfd
+      REDIS_HOST: cache
+      UPDATE_CHECK: "false"
+    secrets: [DATABASE_PASSWORD, REDIS_PASSWORD, PRESET_ADMIN_PASSWORD]
     volumes:
       - data:/data
     # Loopback only: nobody else on the network can reach it. L3MON_BIND=0.0.0.0 in .env opens it to the network (a classroom, a second laptop).
     ports:
       - "${L3MON_BIND:-127.0.0.1}:${L3MON_PORT:-8000}:8000"
+    depends_on:
+      db: {condition: service_healthy}
+      cache: {condition: service_healthy}
+    networks: [edge, backend]
+    restart: unless-stopped
+
+  db:
+    image: mariadb:10.11@sha256:d769e37960821dfdcf096954f6e7ac89f747e116c1bba98e48edd265dfc7deae
+    environment:
+      MARIADB_ROOT_HOST: localhost
+      MARIADB_ROOT_PASSWORD_FILE: /run/secrets/DATABASE_ROOT_PASSWORD
+      MARIADB_DATABASE: ctfd
+      MARIADB_USER: ctfd
+      MARIADB_PASSWORD_FILE: /run/secrets/DATABASE_PASSWORD
+    secrets: [DATABASE_ROOT_PASSWORD, DATABASE_PASSWORD]
+    volumes:
+      - dbdata:/var/lib/mysql
+      - ./deploy/mariadb/l3mon.cnf:/etc/mysql/conf.d/l3mon.cnf:ro
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 5s
+      retries: 20
+    networks: [backend]
+    restart: unless-stopped
+
+  cache:
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    command: [sh, -c, 'exec redis-server /usr/local/etc/redis/redis.conf --requirepass "$$(cat /run/secrets/REDIS_PASSWORD)"']
+    secrets: [REDIS_PASSWORD]
+    volumes:
+      - ./deploy/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+    healthcheck:
+      test: [CMD-SHELL, 'REDISCLI_AUTH="$$(cat /run/secrets/REDIS_PASSWORD)" redis-cli ping | grep -q PONG']
+      interval: 5s
+      retries: 20
+    networks: [backend]
     restart: unless-stopped
 
 volumes:
   data:
+  dbdata:
+
+networks:
+  edge:
+  backend:
+    internal: true
+
+secrets:
+  DATABASE_PASSWORD: {file: ./.secrets/DATABASE_PASSWORD}
+  DATABASE_ROOT_PASSWORD: {file: ./.secrets/DATABASE_ROOT_PASSWORD}
+  REDIS_PASSWORD: {file: ./.secrets/REDIS_PASSWORD}
+  PRESET_ADMIN_PASSWORD: {file: ./.secrets/PRESET_ADMIN_PASSWORD}

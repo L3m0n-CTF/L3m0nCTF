@@ -18,12 +18,13 @@ It is the official CTFd 3.8.8, hardened, extended by plugins and a theme only (C
 | `tests/` | Integration tests of the running stack, the restore drill, load and browser checks. |
 | `docs/` | The runbooks the crew uses during an event, the deployment guides, the security notes. |
 
-## Quick start: the bare platform (one command)
+## Quick start: the standalone finals release
 
-The platform and nothing else: one container, no mail, no outside service, no dates. The organisers make every team and participant by hand in CTFd's admin pages. You need Docker with Compose v2 and Git.
+The standalone finals release uses MariaDB and Redis. Organisers manage teams and participants in CTFd's admin pages. You need Docker with Compose v2, Python and Git.
 
 ```bash
 git clone https://github.com/L3m0n-CTF/L3m0nCTF.git && cd L3m0nCTF
+(cd tools && python -m l3mon secrets generate --dir ../.secrets --only-missing)
 docker compose up -d --build
 ```
 

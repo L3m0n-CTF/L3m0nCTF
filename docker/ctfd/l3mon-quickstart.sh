@@ -1,14 +1,12 @@
 # shellcheck shell=bash
 # Sourced by l3mon-env.sh, and only when the environment name L3MON_QUICKSTART is switched on (the root compose.yaml does that).
 #
-# The quick start is the platform with nothing around it: one container, SQLite and files in /data (one Docker volume), no mail, no outside service,
-# and no date in it. It makes what the production stack gets from its secret files and its rendered settings:
+# The standalone platform uses MariaDB and Redis. It generates its session key and event settings on the platform container.
 #
 #   /data/quickstart/secret_key       the key that signs sessions, made on the first start and kept (sessions survive a restart)
-#   /data/quickstart/admin_password   the organiser's password, made on the first start unless ADMIN_PASSWORD is given
 #
 # and the bare event settings: sign-up closed (the organisers make every account), no e-mail check, no start, no end, no team-size limit.
-# CTFd only reads the password when it creates the organiser account, on the very first start: changing ADMIN_PASSWORD later changes nothing.
+# CTFd reads PRESET_ADMIN_PASSWORD from its mounted secret when it creates the organiser on a fresh database.
 
 data="${L3MON_DATA_DIR:-/data}"
 state="${data}/quickstart"
@@ -28,22 +26,18 @@ make_value() {  # make_value FILE PYTHON_EXPRESSION
 make_value "${state}/secret_key" "secrets.token_hex(32)"
 SECRET_KEY="$(<"${state}/secret_key")"
 
-if [[ -n "${ADMIN_PASSWORD:-}" ]]; then
-  PRESET_ADMIN_PASSWORD="${ADMIN_PASSWORD}"
-else
-  first_time=0
-  [[ -s "${state}/admin_password" ]] || first_time=1
-  make_value "${state}/admin_password" "''.join(secrets.choice(string.ascii_letters + string.digits) for _ in range(20))"
-  PRESET_ADMIN_PASSWORD="$(<"${state}/admin_password")"
-  if [[ "$first_time" == 1 ]]; then
-    echo "[ L3MON ] First start: the organiser's name is '${ADMIN_NAME:-admin}' and the password is in ${state}/admin_password (docker compose exec ctfd cat ${state}/admin_password)." >&2
-  fi
+if [[ "${DATABASE_PROTOCOL:-}" != "mysql+pymysql" || -z "${DATABASE_HOST:-}" || -z "${DATABASE_PASSWORD:-}" || -n "${DATABASE_URL:-}" ]]; then
+  echo "[ ERROR ] The standalone release requires MariaDB through DATABASE_HOST and the database secret. Refusing to start." >&2
+  exit 1
+fi
+if [[ -z "${REDIS_HOST:-}" || -z "${REDIS_PASSWORD:-}" || -z "${PRESET_ADMIN_PASSWORD:-}" ]]; then
+  echo "[ ERROR ] The standalone release requires Redis and the organiser password secret. Refusing to start." >&2
+  exit 1
 fi
 
-export SECRET_KEY PRESET_ADMIN_PASSWORD
-export PRESET_ADMIN_NAME="${ADMIN_NAME:-admin}"
+export SECRET_KEY
+export PRESET_ADMIN_NAME="${ADMIN_NAME:-tifac-core-admin}"
 export PRESET_ADMIN_EMAIL="${ADMIN_EMAIL:-admin@event.local}"
-export DATABASE_URL="sqlite:///${data}/ctfd.db"
 export UPLOAD_FOLDER="${data}/uploads"
 export L3MON_MANUAL_ACCOUNTS=1
 

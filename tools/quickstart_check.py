@@ -100,7 +100,7 @@ class Check:
 def admin_password_from_the_container():
     root = Path(__file__).resolve().parent.parent
     try:
-        done = subprocess.run(["docker", "compose", "exec", "-T", "ctfd", "cat", "/data/quickstart/admin_password"], cwd=root, capture_output=True, text=True, timeout=120)
+        done = subprocess.run(["docker", "compose", "exec", "-T", "ctfd", "cat", "/run/secrets/PRESET_ADMIN_PASSWORD"], cwd=root, capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.SubprocessError) as error:
         sys.exit(f"Could not ask the container for the organiser's password ({error}). Give it with --password.")
     if done.returncode != 0 or not done.stdout.strip():
@@ -111,7 +111,7 @@ def admin_password_from_the_container():
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--url", default="http://127.0.0.1:8000")
-    parser.add_argument("--admin", default="admin", help="the organiser's name")
+    parser.add_argument("--admin", default="tifac-core-admin", help="the organiser's name")
     parser.add_argument("--password", help="the organiser's password (default: read from the container)")
     parser.add_argument("--keep", action="store_true", help="do not remove the demo data at the end")
     args = parser.parse_args()

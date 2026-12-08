@@ -1,15 +1,15 @@
-# Quick start: the bare platform on one computer
+# Standalone finals release
 
-This is the platform with nothing around it: **one container, no mail, no outside service, no dates.** The organisers make every team and every participant by hand in CTFd's admin pages. Nobody can register, and no e-mail is ever sent.
+This release runs **CTFd 3.8.8, MariaDB 10.11 and Redis 7**. MariaDB stores accounts, teams, challenges, submissions and plugin data. Redis handles shared caching and sessions. The organisers create or import event accounts in CTFd.
 
-Use it to try the platform, to show it, or to rehearse. The real event runs from [platform-deployment.md](platform-deployment.md) (MariaDB, Redis, HTTPS, the instancer, backups); this page is not that.
+The [finals handoff](finals-handoff.md) covers challenge hosts, plugin inputs and the 120-team rehearsal. The [full deployment](platform-deployment.md) includes the reverse proxy, HTTPS and operations services.
 
 ## You need
 
 - Docker with Compose v2 (Docker Desktop on Windows and macOS). Check with `docker compose version`.
 - Git.
-- An internet connection for the first start (the image is built from this repository, a few minutes).
-- Python 3.9 or newer, only for the optional automatic check in step 4.
+- Preloaded image archives for an offline start, or internet access for the first build and pull.
+- Python 3.10 or newer to generate secret files and run the automatic checks.
 
 On Windows run the commands in PowerShell. (In Git Bash put `MSYS_NO_PATHCONV=1` in front of any command that has a path starting with `/`, or Git Bash rewrites the path.)
 
@@ -18,6 +18,12 @@ On Windows run the commands in PowerShell. (In Git Bash put `MSYS_NO_PATHCONV=1`
 ```bash
 git clone https://github.com/L3m0n-CTF/L3m0nCTF.git
 cd L3m0nCTF
+(cd tools && python -m l3mon secrets generate --dir ../.secrets --only-missing)
+```
+
+Set the organiser password privately in `.secrets/PRESET_ADMIN_PASSWORD` before the first start. Set `ADMIN_NAME` in `.env` only when using a name other than the default `tifac-core-admin`.
+
+```bash
 docker compose up -d --build
 ```
 
@@ -26,23 +32,23 @@ Wait about a minute, then run `docker compose ps`. The status must say **healthy
 If you received a prebuilt image archive, load the archive for your VM's CPU architecture and start Compose from the checkout.
 
 ```bash
-docker load -i l3mon-ctfd-amd64.tar
-docker compose up -d --no-build --pull never --wait
+docker load -i l3mon-finals-v2-amd64.tar
+docker compose -f compose.yaml -f compose.offline.yaml up -d --no-build --pull never --wait
 ```
 
 For access from other machines, set `L3MON_BIND` in `.env` to the VM's event-network address before starting Compose. The default binds to the VM's loopback address.
 
 ## 2. Sign in as the organiser
 
-The name is `admin`. The password was made on the first start and kept in the container's volume:
+The default name is `tifac-core-admin`. Read the initial password from the protected file on the platform VM.
 
 ```bash
-docker compose exec ctfd cat /data/quickstart/admin_password
+docker compose exec ctfd cat /run/secrets/PRESET_ADMIN_PASSWORD
 ```
 
 Open <http://127.0.0.1:8000> and sign in as the organiser. Open **Admin Panel** from the Channels menu or go directly to <http://127.0.0.1:8000/admin>.
 
-To choose the name of the event, the organiser's name or password, or the port, copy `.env.example` to `.env` and change it before the first start.
+To choose the event name, organiser name or port, copy `.env.example` to `.env` before the first start. CTFd seeds the organiser on a fresh MariaDB volume. For an existing database, change that account in CTFd.
 
 ## 3. What a person sees without an account
 
@@ -86,13 +92,12 @@ A participant who has an account but is not in a team is signed out with *Your a
 | **Erase everything** (data, password, accounts) | `docker compose down -v` |
 | Update after a `git pull` | `docker compose up -d --build` |
 
-## What it is, and what it is not
+## Event data and optional services
 
 - **No dates.** The platform is live from the first minute; there is no start, no end and no freeze. The organisers decide what is on air and when, with Release control.
 - **No limits on a team's size.** The organiser adds as many people as they want.
-- **One database file** (SQLite) and uploaded files in one Docker volume. Good for one computer and a few dozen people; not for several hundred (the real event uses MariaDB and Redis).
-- **No per-team instances** (the instancer), no backups, no monitoring, no HTTPS. Only static challenges with a flag.
+- MariaDB persists in `dbdata`. The `data` volume holds the uploads and session key. To move data from the earlier SQLite rehearsal, use CTFd export and import on a separate copy before populating the finals database.
+- Per-team challenge services and story content use [the finals plugin overlay](finals-handoff.md#per-team-instances). Backups, monitoring and HTTPS can be supplied by the full deployment.
 - **E-mail:** none is sent, ever. A person's settings page still shows an e-mail field (CTFd's own); it holds the made-up address.
 - **Outside links:** the footer's *Website*, *Rules* and *Privacy* lead to the public event website and need the internet.
-- The organiser's password is read **only when the account is first made.** To change it later use the organiser's account page, or start again from nothing (`docker compose down -v`).
-- **The image's name is `L3m0n-Pl4tf0rm-v1`** (in full: `l3mon/ctfd:L3m0n-Pl4tf0rm-v1`; Docker wants the repository part in lower case, so the name is the tag). `docker compose up -d --build` builds it from this repository and gives it that name. A ready-made copy has not been published yet.
+- The tagged platform image is `l3mon/ctfd:L3m0n-Pl4tf0rm-v2`.

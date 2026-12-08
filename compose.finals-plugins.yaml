@@ -1,0 +1,16 @@
+# Optional content and remote challenge hosts for the standalone MariaDB release.
+services:
+  ctfd:
+    environment:
+      L3MON_HOSTS_PATH: /etc/l3mon/hosts.json
+      L3MON_HOST_SECRETS_DIR: /run/host-secrets
+      L3MON_STORY_DIR: /var/story
+      FLAG_HMAC_SECRET_FILE: /run/secrets/FLAG_HMAC_SECRET
+    volumes:
+      - ${L3MON_HOSTS_FILE:?Set L3MON_HOSTS_FILE to your instance host list}:/etc/l3mon/hosts.json:ro
+      - ${L3MON_INSTANCER_TOKENS_DIR:?Set L3MON_INSTANCER_TOKENS_DIR to the host token directory}:/run/host-secrets:ro
+      - ${L3MON_STORY_DIR:-./private/story}:/var/story:ro
+    secrets: [FLAG_HMAC_SECRET]
+
+secrets:
+  FLAG_HMAC_SECRET: {file: ./.secrets/FLAG_HMAC_SECRET}

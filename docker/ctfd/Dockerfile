@@ -42,7 +42,7 @@ COPY --chown=root:root --chmod=644 docker/ctfd/l3mon-quickstart.sh /usr/local/li
 COPY --chown=root:root --chmod=755 docker/ctfd/l3mon-entrypoint.sh /usr/local/bin/l3mon-entrypoint
 COPY --chown=root:root --chmod=755 docker/ctfd/l3mon-run.sh /usr/local/bin/l3mon-run
 COPY --chown=root:root --chmod=644 docker/ctfd/healthcheck.py /usr/local/lib/l3mon-healthcheck.py
-# The quick start keeps its database and files in /data (a Docker volume made from this folder takes its owner, 1001). Production never writes here.
+# The quick start keeps its session key and uploads in /data. A Docker volume made from this folder takes its owner, 1001.
 RUN mkdir -p /data && chown 1001:1001 /data && chmod 750 /data
 ENTRYPOINT ["/usr/local/bin/l3mon-entrypoint"]
 ENV PYTHONDONTWRITEBYTECODE=1

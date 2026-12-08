@@ -1,0 +1,5 @@
+services:
+  db:
+    image: l3mon/finals-mariadb:10.11-v2
+  cache:
+    image: l3mon/finals-redis:7-v2
