@@ -150,6 +150,10 @@ class Values:
         return _quiet("signed in", False, lambda: bool(authed()))
 
     @property
+    def manual_accounts(self):
+        return "l3mon_manual_accounts" in self._app.extensions
+
+    @property
     def me(self):
         """{name, crew} for a signed-in viewer, else None (reads the account: a database statement, only when asked)."""
         return _quiet("me", None, self._me)

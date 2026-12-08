@@ -81,6 +81,7 @@
       {% if nav.guide %}<a href="/guide" aria-current="page">Guide</a>{% else %}<a href="/guide">Guide</a>{% endif %}
       {% if nav.scoreboard %}<a href="/scoreboard" aria-current="page">Scoreboard</a>{% else %}<a href="/scoreboard">Scoreboard</a>{% endif %}
       {% if nav.team %}<a href="/team" aria-current="page">Studio</a>{% else %}<a href="/team">Studio</a>{% endif %}
+      {% if l3mon.manual_accounts and me and me.crew %}<a href="{{ url_for('admin.view') }}">Admin Panel</a>{% endif %}
     </nav>{% endif %}
     <div class="osd-tools">
       {% if page.signedIn %}<span class="pill pill-wait" data-pill hidden></span>{% endif %}

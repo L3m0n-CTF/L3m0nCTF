@@ -23,6 +23,15 @@ docker compose up -d --build
 
 Wait about a minute, then run `docker compose ps`. The status must say **healthy**.
 
+If you received a prebuilt image archive, load the archive for your VM's CPU architecture and start Compose from the checkout.
+
+```bash
+docker load -i l3mon-ctfd-amd64.tar
+docker compose up -d --no-build --pull never --wait
+```
+
+For access from other machines, set `L3MON_BIND` in `.env` to the VM's event-network address before starting Compose. The default binds to the VM's loopback address.
+
 ## 2. Sign in as the organiser
 
 The name is `admin`. The password was made on the first start and kept in the container's volume:
@@ -31,7 +40,7 @@ The name is `admin`. The password was made on the first start and kept in the co
 docker compose exec ctfd cat /data/quickstart/admin_password
 ```
 
-Open <http://127.0.0.1:8000> (write `127.0.0.1`, not `localhost`: on Windows `localhost` can be very slow). The organiser's pages are at <http://127.0.0.1:8000/admin>.
+Open <http://127.0.0.1:8000> and sign in as the organiser. Open **Admin Panel** from the Channels menu or go directly to <http://127.0.0.1:8000/admin>.
 
 To choose the name of the event, the organiser's name or password, or the port, copy `.env.example` to `.env` and change it before the first start.
 

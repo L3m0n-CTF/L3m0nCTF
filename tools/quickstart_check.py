@@ -133,6 +133,13 @@ def main():
 
     admin = Browser(base)
     check.step("the organiser signs in", admin.sign_in(args.admin, password) == 302, "wrong name or password")
+    status, raw, _ = admin.call("GET", "/board")
+    check.step("the organiser's Channels menu links to the Admin Panel", status == 200 and b'href="/admin">Admin Panel</a>' in raw, f"{status}")
+    status, _, headers = admin.call("GET", "/admin")
+    check.step("the Admin Panel opens the CTFd dashboard", status == 302 and headers.get("Location") == "/admin/statistics", f"{status}")
+    for page in ("users", "teams", "submissions", "challenges"):
+        status, _, _ = admin.call("GET", f"/admin/{page}")
+        check.step(f"the organiser opens the {page} page", status == 200, f"{status}")
     admin.nonce = admin.page_nonce("/admin/config")
     if not check.step("the organiser's pages open", bool(admin.nonce), "no CSRF token on /admin/config"):
         sys.exit(1)
@@ -194,6 +201,7 @@ def main():
     check.step("a participant signs in with the name and password the organiser gave", player.sign_in(people["a"][0], word["a"]) == 302, "sign-in refused")
     status, raw, _ = player.call("GET", "/board")
     check.step("the participant opens the board", status == 200, f"{status}")
+    check.step("the participant's Channels menu omits the Admin Panel", b'href="/admin">Admin Panel</a>' not in raw)
     player.nonce = player.page_nonce("/board")
     status, raw, _ = player.call("GET", "/api/v1/l3mon/board")
     check.step("the board lists the released challenge", status == 200 and f"check-challenge-{tag}".encode() in raw, f"{status} {raw[:200]!r}")
@@ -204,8 +212,10 @@ def main():
         check.step("the right flag is accepted", status == 200 and data_of(raw).get("data", {}).get("status") == "correct", f"{status} {raw[:200]!r}")
     status, raw, _ = player.call("GET", "/api/v1/l3mon/scoreboard")
     check.step("the team is on the scoreboard with its points", status == 200 and team_name.encode() in raw, f"{status} {raw[:200]!r}")
-    status, raw, _ = player.call("GET", "/admin")
-    check.step("a participant cannot open the organiser's pages", status in (302, 403, 404), f"{status}")
+    for path in ("/admin", "/admin/users"):
+        status, _, headers = player.call("GET", path)
+        redirected_to_login = status == 302 and urllib.parse.urlsplit(headers.get("Location", "")).path == "/login"
+        check.step(f"a participant cannot open {path}", redirected_to_login or status in (403, 404), f"{status}")
 
     loner = Browser(base)
     check.step("the participant without a team signs in", loner.sign_in(people["c"][0], word["c"]) == 302, "sign-in refused")
