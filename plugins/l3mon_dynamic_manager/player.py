@@ -7,6 +7,7 @@ from CTFd.utils.dates import ctf_paused
 from CTFd.utils.decorators import during_ctf_time_only, require_complete_profile, require_verified_emails
 from CTFd.utils.decorators.visibility import check_challenge_visibility
 from .models import Artifact, Batch, Download, Incident, PersonalizedChallenge, TYPE, active_id
+from .pool import assign
 from .storage import digest, root
 
 files = Blueprint("ltf_files", __name__)
@@ -64,7 +65,7 @@ class TeamStatic(CTFdStandardChallenge):
             row = Artifact.query.filter_by(batch_id=batch_id, flag_digest=token).first()
             if row and row.team_id == team.id:
                 return ChallengeResponse("correct", "Correct")
-            if row and not request.args.get("preview"):
+            if row and row.team_id is not None and not request.args.get("preview"):
                 db.session.add(Incident(artifact_id=row.id, submitting_team_id=team.id))
                 db.session.commit()
         return ChallengeResponse("incorrect", "Incorrect")
@@ -84,7 +85,14 @@ def download(challenge_id):
     batch = Batch.query.get(batch_id) if batch_id else None
     if not batch:
         abort(404)
-    row = Artifact.query.filter_by(batch_id=batch.id, team_id=team.id).first_or_404()
+    row = Artifact.query.filter_by(batch_id=batch.id, team_id=team.id).first()
+    if row is None and batch.pooled:
+        try:
+            row = assign(batch.id, [team.id])[team.id]
+        except ValueError:
+            abort(409, description="All variants have been assigned. Contact an organizer.")
+    if row is None:
+        abort(404)
     path = root() / batch.directory / f"{row.code}.zip"
     if not path.is_file():
         abort(404)

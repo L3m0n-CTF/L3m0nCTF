@@ -5,7 +5,7 @@
 <h1>Dynamic Challenge Manager</h1>
 {% for category, message in get_flashed_messages(with_categories=true) %}<p>{{ message }}</p>{% endfor %}
 <h2>Team mapping</h2>
-<p>{{ mapped }} teams assigned. Upload the roster as UTF-8 CSV with Team Name and Team ID columns.</p>
+<p>{{ mapped }} teams assigned. Random pool batches use registered CTFd teams automatically. For fixed assignments, upload the roster as UTF-8 CSV with Team Name and Team ID columns.</p>
 <form method="post" enctype="multipart/form-data" action="{{ url_for('.roster') }}">{{ nonce() }}
 <input type="file" name="roster" required accept=".csv"><button class="btn btn-secondary">Preview matches</button></form>
 {% if mapped %}<a href="{{ url_for('.export') }}">Download generator team IDs</a>{% endif %}

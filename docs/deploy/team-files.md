@@ -1,6 +1,6 @@
 # Personalized static files for finals
 
-This feature targets CTFd 3.8.8 in team mode on the platform VM. Each new **Team Personalized Static** challenge has one CTFd ID. Its active release contains one private ZIP and one expected flag for each of the 101 roster codes. The challenge generator supplies verified player ZIPs. The platform verifies package integrity and handles delivery and scoring. The instancer continues to handle live programmes.
+This feature targets CTFd 3.8.8 in team mode on the platform VM. Each new **Team Personalized Static** challenge has one CTFd ID. Its active release contains private ZIPs with a different expected flag in each variant. The challenge generator supplies verified player ZIPs. The platform verifies package integrity and handles delivery and scoring. The instancer continues to handle live programmes.
 
 ## Install on staging
 
@@ -8,9 +8,15 @@ This feature targets CTFd 3.8.8 in team mode on the platform VM. Each new **Team
 2. Check out `codex/finals-team-files` and keep the same Compose project name, deployment secrets, volumes and VM-specific settings when upgrading. Build and replace the application with the Compose files used on this platform. For the connected two-VM deployment use `docker compose -f compose.yaml -f compose.finals-plugins.yaml up -d --build --wait`. Migrations add six plugin tables. Existing teams and challenges keep their IDs.
 3. Open **Admin Panel → Plugins → Dynamic Challenge Manager**, or visit `/admin/dynamic-challenges`. Create or import the real teams and their player accounts in CTFd using the existing organizer workflow.
 
-## Match the roster once
+## Use a random pool
 
-Export the organizer workbook as UTF-8 CSV with its original `Team Name` and `Team ID` headers. Upload it under **Team mapping**. The preview shows each code from `LTF001` through `LTF101`, the exact registered name and CTFd's assigned integer ID. Resolve missing, duplicate or mismatched names before confirming. A repeat import of the same bindings is safe. A subsequent team rename keeps its existing binding. A conflicting rebind is refused. Keep the real roster private.
+Choose a Team Personalized Static challenge and upload its organizer ZIP. Skip team mapping. Set the manifest field `"assignment": "random"` and use `"slot": "S001"` in each variant instead of team_code and ctfd_team_id. Include size, sha256, verified, flag and the matching path, for example `files/S001.zip`. Slots are unique 1–6 character uppercase letters, digits, underscores or hyphens. Include 1–110 ZIPs and at least one per registered eligible team.
+
+Publishing assigns one random file per registered non-banned CTFd team. Remaining files stay private until a new team downloads for the first time. Multiple members of a team share its assignment. Renaming a team preserves the assignment. If the pool runs out, the new team gets an availability error and the existing assignments stay in place. The batch report lists each slot and its numeric CTFd team ID; spare slots have a null team ID.
+
+## Fixed assignments with a roster
+
+Export the organizer workbook as UTF-8 CSV with its original `Team Name` and `Team ID` headers. Upload it under **Team mapping**. The preview shows each supplied code, the exact registered name and CTFd's assigned integer ID. Resolve missing, duplicate or mismatched names before confirming. A repeat import of the same bindings is safe. A subsequent team rename keeps its existing binding. A conflicting rebind is refused. Keep the real roster private.
 
 Download **generator team IDs**. The CSV contains `team_code,ctfd_team_id`. Give this to the challenge creator. Use these IDs for this database and release. Another deployment can have different IDs. The generator needs no database credentials.
 
@@ -18,7 +24,7 @@ Download **generator team IDs**. The CSV contains `team_code,ctfd_team_id`. Give
 
 Create a fresh challenge of type **Team Personalized Static** for each finals challenge. Use its numeric CTFd ID in the manifest. In Release control assign it to a channel and programme using `static_per_participant`. Use **Dynamic Challenge Manager** for the files. Uploading the team archives through CTFd's ordinary Files tab would share them as ordinary attachments.
 
-One organizer ZIP represents one challenge version. It contains `manifest.json` and `files/LTF001.zip` through `files/LTF101.zip`. Every inner ZIP contains only that team's playable content. The example below shows a single entry. Include all 101 in the actual package. Replace the sample integer, size, digest and flag with the generator's outputs.
+One organizer ZIP represents one challenge version. It contains `manifest.json` and `files/LTF001.zip` through `files/LTF101.zip`. Every inner ZIP contains only that team's playable content. The example below shows a single entry. Include one entry per confirmed team in a fixed-assignment package. Replace the sample integer, size, digest and flag with the generator's outputs.
 
 ```json
 {

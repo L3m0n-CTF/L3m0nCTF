@@ -6,6 +6,11 @@ CODES = tuple(f"LTF{i:03}" for i in range(1, 102))
 roster, batches, artifacts, activations, incidents, downloads = tables(db.metadata)
 
 
+# Current ORM schema; schema_v1 remains frozen for fresh MariaDB upgrades.
+artifacts.c.team_id.nullable = True
+batches.append_column(db.Column("pooled", db.Boolean, nullable=False, server_default="0"))
+
+
 class PersonalizedChallenge(Challenges):
     __mapper_args__ = {"polymorphic_identity": TYPE}
 

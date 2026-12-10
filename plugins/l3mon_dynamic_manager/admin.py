@@ -11,6 +11,7 @@ from CTFd.plugins.l3mon_core import activity
 from CTFd.utils.decorators import admins_only
 from CTFd.utils.user import get_current_user
 from .models import Activation, Artifact, Assignment, Batch, Incident, TYPE, active_id
+from .pool import assign_registered
 from .storage import BATCH_LIMIT, stage, verify
 
 admin = Blueprint("ltf_admin", __name__, template_folder="templates", url_prefix="/admin/dynamic-challenges")
@@ -123,7 +124,7 @@ def upload():
         raise ValueError("Select a batch ZIP.")
     batch = stage(bundle.stream, cid)
     activity.record("ltf.batch.staged", target=str(batch.id))
-    flash("All mapped variants validated. Review the release before publishing.", "success")
+    flash("All variants validated. Review the release before publishing.", "success")
     return home()
 
 
@@ -143,6 +144,8 @@ def activate(batch_id, action):
         return home()
     if target:
         verify(batch)
+        if batch.pooled:
+            assign_registered(batch)
     elif previous != batch.id:
         raise ValueError("Only an active release can be withdrawn.")
     db.session.add(Activation(challenge_id=batch.challenge_id, batch_id=target, actor_id=get_current_user().id))

@@ -78,18 +78,27 @@ def unpack(archive, directory, challenge_id):
         raise ValueError("Use a short release name containing letters, digits, dots, underscores or hyphens.")
     rows = manifest.get("variants")
     roster = {r.code: r.team_id for r in Assignment.query.all()}
-    if not roster or not isinstance(rows, list) or len(rows) != len(roster):
+    mode = manifest.get("assignment", "mapped")
+    if mode not in ("random", "mapped"):
+        raise ValueError("Unknown assignment mode.")
+    pooled = mode == "random"
+    if pooled and (not isinstance(rows, list) or not 1 <= len(rows) <= 110):
+        raise ValueError("Supply between 1 and 110 verified pool variants.")
+    if not pooled and (not roster or not isinstance(rows, list) or len(rows) != len(roster)):
         raise ValueError(f"Confirm the roster and supply one verified variant per mapped team ({len(roster)}).")
     codes, flags, hashes, result = set(), set(), set(), []
     expanded = 0
     for row in rows:
         if not isinstance(row, dict):
             raise ValueError("Invalid variant entry.")
-        code = row.get("team_code")
-        if not isinstance(code, str) or code in codes or code not in roster:
+        code = row.get("slot" if pooled else "team_code")
+        if not isinstance(code, str) or not re.fullmatch(r"[A-Z0-9_-]{1,6}", code) or code in codes or (not pooled and code not in roster):
             raise ValueError("Missing, duplicated or unmapped team code.")
         filename = f"files/{code}.zip"
-        if (type(row.get("ctfd_team_id")) is not int or row["ctfd_team_id"] != roster[code]
+        team_id = None if pooled else roster[code]
+        invalid_owner = ("ctfd_team_id" in row or "team_code" in row) if pooled else (
+            type(row.get("ctfd_team_id")) is not int or row["ctfd_team_id"] != team_id)
+        if (invalid_owner
                 or row.get("verified") is not True or row.get("path") != filename or filename not in members):
             raise ValueError(f"Check the team ID, verification result and file path for {code}.")
         flag = row.get("flag")
@@ -114,10 +123,10 @@ def unpack(archive, directory, challenge_id):
         flags.add(token)
         hashes.add(sha)
         codes.add(code)
-        result.append(Artifact(code=code, team_id=roster[code], size=info.file_size, sha256=sha, flag_digest=token))
-    if members != {"manifest.json"} | {f"files/{code}.zip" for code in roster}:
+        result.append(Artifact(code=code, team_id=team_id, size=info.file_size, sha256=sha, flag_digest=token))
+    if members != {"manifest.json"} | {f"files/{code}.zip" for code in codes}:
         raise ValueError("The package contains undeclared files.")
-    return release, result
+    return release, result, pooled
 
 
 def stage(stream, challenge_id):
@@ -133,12 +142,12 @@ def stage(stream, challenge_id):
                     quota = int(os.environ.get("LTF_STORAGE_QUOTA_MIB", "8192")) * MIB
                     if used + sum(i.file_size for i in archive.infolist()) > quota:
                         raise ValueError("Private artifact quota exceeded.")
-                    release, rows = unpack(archive, work, challenge_id)
+                    release, rows, pooled = unpack(archive, work, challenge_id)
             except (BadZipFile, UnicodeError, RuntimeError, RecursionError) as exc:
                 raise ValueError("Unreadable ZIP or manifest.") from exc
             if Batch.query.filter_by(challenge_id=challenge_id, release=release).first():
                 raise ValueError("This release already exists. Select it in the dashboard.")
-            batch = Batch(challenge_id=challenge_id, release=release, directory=uuid.uuid4().hex)
+            batch = Batch(challenge_id=challenge_id, release=release, pooled=pooled, directory=uuid.uuid4().hex)
             db.session.add(batch)
             db.session.flush()
             for row in rows:
@@ -156,7 +165,7 @@ def stage(stream, challenge_id):
 def verify(batch):
     rows = Artifact.query.filter_by(batch_id=batch.id).all()
     roster = {r.code: r.team_id for r in Assignment.query.all()}
-    if len(rows) != len(roster) or any(roster.get(r.code) != r.team_id for r in rows):
+    if not batch.pooled and (len(rows) != len(roster) or any(roster.get(r.code) != r.team_id for r in rows)):
         raise ValueError("A roster assignment is missing or has changed.")
     for row in rows:
         file = root() / batch.directory / f"{row.code}.zip"
