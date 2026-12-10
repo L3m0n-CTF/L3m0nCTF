@@ -5,8 +5,8 @@ Inputs (all PRIVATE files, kept outside this repository):
     --org FILE       one organiser's full name per line (blank lines and lines starting with # are ignored)
     --prelims CSV    the qualifier participants, as export_prelims.py writes it: columns user_id, username, studio
                      (only members of studios that scored above 0 TRP; the export applies that rule)
-    --finals CSV     the finals results: columns username, studio, rank, and optionally user_id (the platform's user id). Rank 1-3 -> ACH (Winner),
-                     4 and up -> APP; two studios cannot share a rank. PROVISIONAL: the finals system's export format is not decided yet; this is the
+    --finals CSV     the finals results: columns username, studio, rank, and optionally user_id (the platform's user id). Rank 1-5 -> ACH (Winner; the
+                     members of the five winning studios), 6 and up -> APP; two studios cannot share a rank. PROVISIONAL: the finals system's export format is not decided yet; this is the
                      shape the tool expects until then.
 
 Who is who: a player is recognised by EITHER key, the platform user id or the username (compared after Unicode NFKC normalisation, with runs of
@@ -167,7 +167,7 @@ def read_finals(path: Path) -> list[dict]:
         if studio_rank.setdefault(studio, r["rank"]) != r["rank"]:
             raise IssueError(f"{path} line {r['_line']}: studio {r['studio']!r} has two different ranks")
         if rank_studio.setdefault(r["rank"], studio) != studio:
-            raise IssueError(f"{path} line {r['_line']}: rank {r['rank']} is given to two studios (only the top three studios are winners)")
+            raise IssueError(f"{path} line {r['_line']}: rank {r['rank']} is given to two studios (a place belongs to one studio, and its members share it)")
     return rows
 
 
@@ -307,7 +307,7 @@ def issue(conn: sqlite3.Connection, *, issue_date: str, org: list[str] | None = 
                 keys = _row_keys(r)
                 listed |= keys
                 who = repr(r["username"])
-                category = "ACH" if r["rank"] <= 3 else "APP"
+                category = "ACH" if r["rank"] <= codes.WINNER_PLACES else "APP"
                 held = people.one(keys, ("ACH", "APP"), "valid", who)
                 if held:
                     report.kept[held.category] += 1

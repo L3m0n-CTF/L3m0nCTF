@@ -95,7 +95,9 @@ The finals system's export format is **not decided yet**. Until it is, the tool 
 python -m l3mon verify issue D:/l3m0nCTF/private-verify/credentials.sqlite --date 2026-12-12 --finals D:/path/to/finals.csv
 ```
 
-Ranks 1-3 become ACH (Winner), 4 and up APP; two studios cannot share a rank. The holders' qualifier codes are marked replaced in the same run.
+Ranks 1-5 become ACH (Winner: the members of the five winning studios, so up to four certificates per place), 6 and up APP; two studios cannot share a rank. The holders' qualifier codes are marked replaced in the same run.
+
+**A database made before 10 Dec 2026** (winners were ranks 1-3, schema 2) refuses to open until it is brought up to date once: `python -m l3mon verify upgrade DB`. It checks that the table is exactly the old one, copies every record across unchanged, and keeps the old file next to it as `DB.schema2.bak`. It stops, changing nothing, if a finalist (APP) code sits in the fourth or fifth place: withdraw it and run `issue --finals ... --reissue CODE` so its holder gets a winner's code.
 
 **Who is who.** A player is recognised by either the platform user id or the username (Unicode-normalised, spaces and case ignored). When the
 two point at two different people already in the database, the run stops and changes nothing: fix the input and run again.

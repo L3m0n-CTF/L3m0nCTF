@@ -15,6 +15,9 @@ def add_parser(sub) -> None:
     i = vs.add_parser("init", help="make an empty credentials database (refuses an existing file)")
     i.add_argument("db")
 
+    g = vs.add_parser("upgrade", help="bring an older credentials database up to date (once; winners are the top FIVE studios now); keeps a copy of the old file")
+    g.add_argument("db")
+
     s = vs.add_parser("issue", help="issue codes to everyone in the given lists who has none yet (safe to run again)")
     s.add_argument("db")
     s.add_argument("--date", required=True, help="the Issue Date of the codes issued in this run, e.g. 2026-11-30")
@@ -69,6 +72,10 @@ def run(args: argparse.Namespace) -> int:
                 return 1
             store.connect(Path(args.db), create=True).close()
             print(f"An empty credentials database is at {args.db}. Keep it private and backed up: it is the only record of the codes.")
+            return 0
+
+        if args.verify_cmd == "upgrade":
+            print(store.upgrade(Path(args.db)))
             return 0
 
         if args.verify_cmd == "issue":

@@ -21,6 +21,7 @@ CATEGORIES = ("ORG", "PAR", "ACH", "APP")
 ALPHABET = "BCDFGHJKLMNPQRSTVWXYZ"          # every suffix the tool makes
 ORG_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"  # what a given (permanent) organiser suffix may hold
 SUFFIX_LEN = 5
+WINNER_PLACES = 5  # the top five studios are winners (ACH, ranks 1-5); every other finalist is APP, rank 6 and up (the organisers' decision of 10 Dec 2026, it was three)
 
 GENERATED = ("PAR", "ACH", "APP")
 CODE_RE = re.compile(rf"^{PREFIX}-(?:(ORG)-([{ORG_ALPHABET}]{{{SUFFIX_LEN}}})|({'|'.join(GENERATED)})-([{ALPHABET}]{{{SUFFIX_LEN}}}))\Z")
