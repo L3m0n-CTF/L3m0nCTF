@@ -1,3 +1,3 @@
 {% extends "admin/base.html" %}{% block content %}<div class="container py-4"><h1>Confirm team assignments</h1>
 <table class="table"><tr><th>Code</th><th>CTFd ID</th><th>Team</th></tr>{% for code,id,name in rows %}<tr><td>{{ code }}</td><td>{{ id }}</td><td>{{ name }}</td></tr>{% endfor %}</table>
-<form method="post" action="{{ url_for('.confirm') }}"><input type="hidden" name="nonce" value="{{ Session.nonce }}"><input type="hidden" name="preview" value="{{ token }}"><button class="btn btn-primary">Confirm 101 assignments</button></form></div>{% endblock %}
+<form method="post" action="{{ url_for('.confirm') }}"><input type="hidden" name="nonce" value="{{ Session.nonce }}"><input type="hidden" name="preview" value="{{ token }}"><button class="btn btn-primary">Confirm {{ rows|length }} assignments</button></form></div>{% endblock %}

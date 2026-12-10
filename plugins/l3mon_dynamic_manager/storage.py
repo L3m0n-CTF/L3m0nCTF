@@ -14,7 +14,7 @@ from zipfile import BadZipFile, ZipFile, ZIP_DEFLATED, ZIP_STORED
 
 from flask import current_app
 from CTFd.models import db
-from .models import Artifact, Assignment, Batch, CODES
+from .models import Artifact, Assignment, Batch
 
 MIB = 1024 * 1024
 FILE_LIMIT = 64 * MIB
@@ -77,16 +77,16 @@ def unpack(archive, directory, challenge_id):
     if not isinstance(release, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", release):
         raise ValueError("Use a short release name containing letters, digits, dots, underscores or hyphens.")
     rows = manifest.get("variants")
-    if not isinstance(rows, list) or len(rows) != len(CODES):
-        raise ValueError("Supply exactly 101 verified variants.")
     roster = {r.code: r.team_id for r in Assignment.query.all()}
+    if not roster or not isinstance(rows, list) or len(rows) != len(roster):
+        raise ValueError(f"Confirm the roster and supply one verified variant per mapped team ({len(roster)}).")
     codes, flags, hashes, result = set(), set(), set(), []
     expanded = 0
     for row in rows:
         if not isinstance(row, dict):
             raise ValueError("Invalid variant entry.")
         code = row.get("team_code")
-        if not isinstance(code, str) or code not in CODES or code in codes or code not in roster:
+        if not isinstance(code, str) or code in codes or code not in roster:
             raise ValueError("Missing, duplicated or unmapped team code.")
         filename = f"files/{code}.zip"
         if (type(row.get("ctfd_team_id")) is not int or row["ctfd_team_id"] != roster[code]
@@ -115,7 +115,7 @@ def unpack(archive, directory, challenge_id):
         hashes.add(sha)
         codes.add(code)
         result.append(Artifact(code=code, team_id=roster[code], size=info.file_size, sha256=sha, flag_digest=token))
-    if members != {"manifest.json"} | {f"files/{code}.zip" for code in CODES}:
+    if members != {"manifest.json"} | {f"files/{code}.zip" for code in roster}:
         raise ValueError("The package contains undeclared files.")
     return release, result
 
@@ -156,7 +156,7 @@ def stage(stream, challenge_id):
 def verify(batch):
     rows = Artifact.query.filter_by(batch_id=batch.id).all()
     roster = {r.code: r.team_id for r in Assignment.query.all()}
-    if len(rows) != len(CODES) or any(roster.get(r.code) != r.team_id for r in rows):
+    if len(rows) != len(roster) or any(roster.get(r.code) != r.team_id for r in rows):
         raise ValueError("A roster assignment is missing or has changed.")
     for row in rows:
         file = root() / batch.directory / f"{row.code}.zip"

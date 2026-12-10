@@ -1,6 +1,7 @@
 import csv
 import io
 import json
+import re
 
 from flask import Blueprint, Response, abort, current_app, flash, redirect, render_template, request, url_for
 from itsdangerous import BadSignature, URLSafeTimedSerializer
@@ -9,7 +10,7 @@ from CTFd.models import Challenges, Teams, db
 from CTFd.plugins.l3mon_core import activity
 from CTFd.utils.decorators import admins_only
 from CTFd.utils.user import get_current_user
-from .models import Activation, Artifact, Assignment, Batch, CODES, Incident, TYPE, active_id
+from .models import Activation, Artifact, Assignment, Batch, Incident, TYPE, active_id
 from .storage import BATCH_LIMIT, stage, verify
 
 admin = Blueprint("ltf_admin", __name__, template_folder="templates", url_prefix="/admin/dynamic-challenges")
@@ -29,12 +30,12 @@ def parse_roster(upload):
         code = (row.get("Team ID") or row.get("team_code") or "").strip()
         name = (row.get("Team Name") or row.get("team_name") or "").strip()
         team = Teams.query.filter_by(name=name).first()
-        if code not in CODES or code in result or not team or team.name != name:
+        if not re.fullmatch(r"[A-Z0-9_-]{1,6}", code) or code in result or not team or team.name != name:
             raise ValueError(f"Roster row {reader.line_num} has an unknown team, duplicate code or missing field.")
         result[code] = (team.id, team.name)
-    if set(result) != set(CODES) or len({item[0] for item in result.values()}) != len(CODES):
-        raise ValueError("The roster must contain all 101 codes and 101 different registered teams.")
-    return [(code, *result[code]) for code in CODES]
+    if not 1 <= len(result) <= 110 or len({item[0] for item in result.values()}) != len(result):
+        raise ValueError("The roster must contain 1 to 110 unique codes and matching registered teams.")
+    return [(code, *result[code]) for code in sorted(result)]
 
 
 def home():
@@ -122,7 +123,7 @@ def upload():
         raise ValueError("Select a batch ZIP.")
     batch = stage(bundle.stream, cid)
     activity.record("ltf.batch.staged", target=str(batch.id))
-    flash("All 101 variants validated. Review the release before publishing.", "success")
+    flash("All mapped variants validated. Review the release before publishing.", "success")
     return home()
 
 
