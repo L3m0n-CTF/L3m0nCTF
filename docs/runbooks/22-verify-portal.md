@@ -274,6 +274,8 @@ cert-admin rename L3M0N26-PAR-XXXXX "Real Name" --pdf ~/new.pdf --dry-run     # 
 cert-admin rename L3M0N26-PAR-XXXXX "Real Name" --pdf ~/new.pdf               # asks "Type yes to do it"
 cert-admin put-pdf L3M0N26-PAR-XXXXX --pdf ~/new.pdf                          # only the PDF
 cert-admin withdraw L3M0N26-PAR-XXXXX "why (kept private)"
+cert-admin edit L3M0N26-ACH-XXXXX --name "N" --studio "S" --pdf ~/new.pdf     # a winner's name and/or studio (see "The finals certificates")
+cert-admin edit-many --rows ~/real.json --pdf-dir ~/real                       # the real names of the whole list at once
 cert-admin status                                           # what is on the platform and what was done last
 cert-admin selftest                                         # after the set-up and after any update of the tools; changes nothing
 ```
@@ -295,8 +297,81 @@ fingerprint).
 
 **To undo a change:** run the command again with the old name and the old PDF. (The backups are there if the database itself must go back.)
 
-**What it does not do:** issue new certificates (that is `verify issue` from the owner's computer, then a full publish), organiser certificates, the
-held-back code, and the cards on the players' studio pages (they hold only the code, which does not change).
+**What it does not do:** issue new certificates by itself (that is `verify issue` from the owner's computer, or `cert-admin add` for the finals, below),
+change an organiser's certificate, publish a held-back code, and change the cards on the players' studio pages (they hold only the code, which does not
+change).
+
+### The finals certificates (winners and finalists)
+
+The top five studios are the winners (`ACH`, places 1 to 5; the four members of a team share their place), every other finalist is `APP` (place 6
+and up). The winners' design is its own file, `ach-template.svg`. Three things matter and all three are checked by the tools:
+
+* **Only the name and the studio can change.** `cert-admin edit` rewrites those two fields of one record and nothing else: the code, the place, the
+  date and the status are not part of what it writes. The QR code on a certificate is drawn from its code, so a corrected certificate carries the very
+  same QR code, and every certificate already handed out or printed stays valid.
+* **The QR code is read back before anything is printed.** `python -m l3mon verify pdfs` fills the design, then decodes the QR code it just drew, the way
+  a phone would (an independent reader that also checks every error-correction word), and compares it with `https://verify.l3m0nctf.xyz/<CODE>`.
+  One mismatch stops the whole run and nothing is printed. `--check-only` does this without printing.
+* **A PDF cannot go on the wrong code.** Every PDF the tool prints is titled with its own code. `cert-admin add`, `edit` and `put-pdf` refuse a PDF
+  whose title names another code, or none.
+
+**The list.** One JSON file lists the certificates: for a winner `verify_code`, `category` (`ACH`), `issue_date`, `source_ref`, `username`,
+`studio_name`, `studio_rank` (1 to 5); for an organiser `verify_code`, `category` (`ORG`), `issue_date`, `source_ref`, `name`. Codes are made with
+`verify issue` (or kept from an earlier run); the list is read strictly (unknown fields, a wrong place, a name with braces, two entries with the same
+code or the same five letters are refused with the entry that is wrong).
+
+**On the laptop (needs Chrome):**
+
+```bash
+python -m l3mon verify pdfs --template ach-template.svg --rows finals-rows.json --out pdfs --check-only      # read every QR code back first
+python -m l3mon verify pdfs --template ach-template.svg --rows finals-rows.json --out pdfs                   # one <CODE>.pdf each
+```
+
+**On the VM, once (the owner's yes first, because it changes the platform VM).** The new tools and the winners' design go in, then the database is
+brought to schema 3 (it keeps a backup), then the certificates are published, then the self-test proves the other certificates did not change:
+
+```bash
+sudo bash tools/ops/cert-admin-update.sh --dry-run --template-ach /tmp/ach-template.svg      # look first (from ~/L3m0nCTF, the release with these tools)
+sudo bash tools/ops/cert-admin-update.sh --template-ach /tmp/ach-template.svg
+cert-admin upgrade-db                                    # once: schema 2 -> 3, five winning places; backup kept
+cert-admin selftest                                      # must say OK before anything is added
+cert-admin add --rows ~/finals-rows.json --pdf-dir ~/pdfs --dry-run
+cert-admin add --rows ~/finals-rows.json --pdf-dir ~/pdfs        # the records, the pages and the PDFs in one checked step
+cert-admin selftest                                      # OK again: the 1,250 participant pages did not change
+```
+
+`add` puts exactly the new pages and PDFs on the live site (it refuses if any other file would differ) and stores the records in the same step; an
+organiser in the list is stored in the record only (an organiser has no page). It never changes a record that exists: the same list run again only
+makes the live files match, so a run that stopped half way is finished by running the same command again.
+
+**Changing a name or a studio later** (the code, the place and the date stay): make the corrected certificate on the laptop, upload it, run `edit`:
+
+```bash
+python -m l3mon verify pdfs --template ach-template.svg --rows finals-rows.json --code L3M0N26-ACH-XXXXX --name "Real Name" --studio "Real Studio" --out fixed
+cert-admin edit L3M0N26-ACH-XXXXX --name "Real Name" --studio "Real Studio" --pdf ~/fixed/L3M0N26-ACH-XXXXX.pdf --dry-run
+cert-admin edit L3M0N26-ACH-XXXXX --name "Real Name" --studio "Real Studio" --pdf ~/fixed/L3M0N26-ACH-XXXXX.pdf
+```
+
+`--name` or `--studio` alone is fine. `finals-rows.json` on the laptop only has to keep the code, the place and the date right: they never change, so it
+does not matter that the names in it are out of date after an `edit` (`cert-admin find "text"` shows what the record holds now). The `put-pdf` and
+`withdraw` commands work on winners too.
+
+**The real names, all at once (after the finals).** Copy `finals-rows.json`, type the real names and studios into the copy and change nothing else in it
+(the code, the place, the date and the source must stay as they are, or the command refuses), then make the PDFs of the entries that changed and apply
+the list:
+
+```bash
+python -m l3mon verify pdfs --template ach-template.svg --rows finals-rows-real.json --out real                  # the first time every name changes: all of them
+python -m l3mon verify pdfs --template ach-template.svg --rows finals-rows-real.json --out real --code CODE       # a later correction: only that code (repeat --code for more)
+cert-admin edit-many --rows ~/finals-rows-real.json --pdf-dir ~/real --dry-run      # says which of the 20 change, from what to what
+cert-admin edit-many --rows ~/finals-rows-real.json --pdf-dir ~/real                  # one backup, one check, all of them or none
+```
+
+An entry that already matches the record (and the live page) is left alone. The folder must hold a PDF for every entry that changes; a PDF for an entry that does
+not change is refused, unless it is identical to the one already live (so the folder can be reused for a later correction). If a run stops half way ("THE LIVE SITE MAY
+BE HALF UPDATED"), run the same command again with the same files: it sees which live files are behind the record and finishes them.
+**Keep the winners' design on the VM exactly as it was when the winners were published**: every later check compares against it, so `selftest` and
+`edit` stop if it is missing or different.
 
 ### One-time set-up (the owner, after his yes: it changes the platform VM)
 

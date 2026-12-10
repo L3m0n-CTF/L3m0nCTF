@@ -15,7 +15,7 @@ import pytest
 
 from l3mon import cli
 from l3mon.verify import certificate, issue, site, store
-from qr_reference_reader import decode as qr_read
+from l3mon.verify.qr_read import decode as qr_read
 
 BASE = "https://verify.example.test"
 DESIGN = """<svg xmlns="http://www.w3.org/2000/svg" width="297mm" height="210mm" viewBox="0 0 1123 794">

@@ -5,7 +5,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import certificate, codes, issue, platform, site, store
+from . import achievers, certificate, codes, issue, platform, site, store
 
 
 def add_parser(sub) -> None:
@@ -43,6 +43,17 @@ def add_parser(sub) -> None:
     b.add_argument("--certificate", action="append", default=[], metavar="CAT[=DESIGN.svg]",
                    help="also print a PDF certificate for every valid code of CAT from an SVG design with placeholders; PAR alone uses the "
                         "bundled qualifier design (needs Chrome, Chromium or Edge; L3MON_CHROME names one). May be given once per category.")
+
+    f = vs.add_parser("pdfs", help="make the PDFs of the finals certificates (winners, finalists) from a list, with every QR code read back and checked first; "
+                                   "also the one corrected PDF of a name or studio change")
+    f.add_argument("--template", required=True, help="the winners' (or finalists') design, an SVG with placeholders and a rectangle with the id qr")
+    f.add_argument("--rows", required=True, help="the list of certificates (JSON, the same file `cert-admin add` takes)")
+    f.add_argument("--out", required=True, help="the folder for <CODE>.pdf (made if it is not there)")
+    f.add_argument("--code", action="append", default=[], metavar="CODE", help="only this certificate (repeat for several); default: every winner and finalist in the list")
+    f.add_argument("--name", help="a corrected NAME for the one certificate named by --code (nothing else of it changes)")
+    f.add_argument("--studio", help="a corrected STUDIO for the one certificate named by --code (nothing else of it changes)")
+    f.add_argument("--base-url", default=site.BASE_URL, help=f"the portal's address for the QR codes (default {site.BASE_URL})")
+    f.add_argument("--check-only", action="store_true", help="read every QR code back and check the design, but print nothing")
 
     e = vs.add_parser("export-platform", help="write the platform's list (player id -> qualifier code) for the studio-page certificates; PRIVATE")
     e.add_argument("db")
@@ -138,11 +149,23 @@ def run(args: argparse.Namespace) -> int:
                   + f", {summary['counts']['withdrawn']} withdrawn, {summary['counts']['replaced']} replaced"
                   + (f", {summary['counts']['pdf']} PDF certificate(s)." if summary["counts"].get("pdf") else "."))
             return 0
+        if args.verify_cmd == "pdfs":
+            rows = achievers.read_rows(Path(args.rows))
+            made = achievers.make_pdfs(rows, certificate.load(Path(args.template)), Path(args.out), base_url=args.base_url, only=args.code or None, name=args.name,
+                                       studio=args.studio, check_only=args.check_only, log=print)
+            by_code = {r.verify_code: r for r in rows}
+            for code in made:
+                r = by_code[code]
+                name, studio = args.name or r.username, args.studio or r.studio_name
+                print(f"{code}  {name!r}, studio {studio!r}, place {r.studio_rank}: QR code reads back as {args.base_url.rstrip('/')}/{code}"
+                      + (f"  ->  {made[code]}" if made[code] else ""))
+            print(f"{len(made)} certificate(s) " + ("checked (nothing printed)." if args.check_only else f"made in {args.out}."))
+            return 0
         if args.verify_cmd == "export-platform":
             n = platform.write(Path(args.db), Path(args.out), args.base_url)
             print(f"Wrote {n} qualifier codes to {args.out} for the platform. It is private: import it on the server (runbook 22, step 7), then delete every copy but yours.")
             return 0
-    except (store.StoreError, issue.IssueError, site.SiteError, certificate.CertificateError, platform.PlatformError, OSError) as exc:
+    except (store.StoreError, issue.IssueError, site.SiteError, certificate.CertificateError, platform.PlatformError, achievers.RowsError, OSError) as exc:
         print(f"error: {exc}")
         return 1
     return 2
