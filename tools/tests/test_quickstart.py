@@ -36,7 +36,7 @@ def test_the_compose_file_starts_ctfd_with_mariadb_and_redis():
     assert 'L3MON_QUICKSTART: "1"' in COMPOSE
 
 
-RELEASE_IMAGE = "l3mon/ctfd:L3m0n-Pl4tf0rm-v2"
+RELEASE_IMAGE = "l3mon/ctfd:finals-team-files"
 
 
 def test_the_release_image_has_one_name_everywhere():

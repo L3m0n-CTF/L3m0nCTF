@@ -100,4 +100,4 @@ A participant who has an account but is not in a team is signed out with *Your a
 - Per-team challenge services and story content use [the finals plugin overlay](finals-handoff.md#per-team-instances). Backups, monitoring and HTTPS can be supplied by the full deployment.
 - **E-mail:** none is sent, ever. A person's settings page still shows an e-mail field (CTFd's own); it holds the made-up address.
 - **Outside links:** the footer's *Website*, *Rules* and *Privacy* lead to the public event website and need the internet.
-- The tagged platform image is `l3mon/ctfd:L3m0n-Pl4tf0rm-v2`.
+- This branch builds the local image `l3mon/ctfd:finals-team-files`. See [team file setup](team-files.md) for the roster and package format.

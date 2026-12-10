@@ -1,0 +1,31 @@
+{% extends "admin/base.html" %}
+{% macro nonce() %}<input type="hidden" name="nonce" value="{{ Session.nonce }}">{% endmacro %}
+{% block content %}
+<div class="container py-4">
+<h1>Dynamic Challenge Manager</h1>
+{% for category, message in get_flashed_messages(with_categories=true) %}<p>{{ message }}</p>{% endfor %}
+<h2>Team mapping</h2>
+<p>{{ mapped }} of 101 teams assigned. Upload the roster as UTF-8 CSV with Team Name and Team ID columns.</p>
+<form method="post" enctype="multipart/form-data" action="{{ url_for('.roster') }}">{{ nonce() }}
+<input type="file" name="roster" required accept=".csv"><button class="btn btn-secondary">Preview matches</button></form>
+{% if mapped %}<a href="{{ url_for('.export') }}">Download generator team IDs</a>{% endif %}
+<h2 class="mt-4">Upload challenge batch</h2>
+{% if challenges %}<form method="post" enctype="multipart/form-data" action="{{ url_for('.upload') }}">{{ nonce() }}
+<label>Challenge <select name="challenge_id">{% for c in challenges %}<option value="{{ c.id }}">{{ c.name }} (#{{ c.id }})</option>{% endfor %}</select></label>
+<input type="file" name="batch" accept=".zip" required><button class="btn btn-secondary">Validate and stage</button></form>
+{% else %}<p>Create a Team Personalized Static challenge in Challenges first.</p>{% endif %}
+<h2 class="mt-4">Verified batches</h2>
+<table class="table"><tr><th>Challenge ID</th><th>Release</th><th>Files verified</th><th>Action</th></tr>
+{% for b in batches %}{% set live = active[b.challenge_id] == b.id %}<tr><td>{{ b.challenge_id }}</td><td>{{ b.release }} {% if live %}(active){% endif %}</td><td><a href="{{ url_for('.report', batch_id=b.id) }}">101 verified files</a></td><td>
+<form method="post" action="{{ url_for('.activate', batch_id=b.id, action='withdraw' if live else 'publish') }}">{{ nonce() }}
+<input type="hidden" name="expected" value="{{ active[b.challenge_id] or 0 }}">
+<button class="btn btn-sm btn-outline-primary">{{ 'Withdraw' if live else 'Publish this version' }}</button></form></td></tr>{% endfor %}</table>
+<h2>Flag reuse alerts</h2><p>Review each incident before taking action. An alert identifies a submitted flag's owner.</p>
+<form><label>Status <select name="state">{% for s in ['','new','investigating','dismissed','confirmed'] %}<option {% if state==s %}selected{% endif %} value="{{ s }}">{{ s or 'All' }}</option>{% endfor %}</select></label> <button>Filter</button></form>
+<table class="table"><tr><th>Challenge</th><th>Submitting team ID</th><th>Owner ID</th><th>Review</th></tr>
+{% for i,a,b in alerts[:50] %}<tr><td>{{ b.challenge_id }}</td><td>{{ i.submitting_team_id }}</td><td>{{ a.team_id }}</td><td><form method="post" action="{{ url_for('.review', incident_id=i.id) }}">{{ nonce() }}
+<select name="state">{% for s in ['new','investigating','dismissed','confirmed'] %}<option {% if i.state==s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+<button>Save</button> <a href="{{ url_for('.evidence', incident_id=i.id) }}">Incident record</a></form></td></tr>{% endfor %}</table>
+{% if page>1 %}<a href="{{ url_for('.dashboard', page=page-1, state=state) }}">Previous</a>{% endif %}
+{% if alerts|length>50 %}<a href="{{ url_for('.dashboard', page=page+1, state=state) }}">Next</a>{% endif %}
+</div>{% endblock %}

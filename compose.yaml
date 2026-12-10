@@ -12,7 +12,7 @@ name: l3mon-quickstart
 
 services:
   ctfd:
-    image: l3mon/ctfd:L3m0n-Pl4tf0rm-v2
+    image: l3mon/ctfd:finals-team-files
     build:
       context: .
       dockerfile: docker/ctfd/Dockerfile

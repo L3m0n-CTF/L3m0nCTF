@@ -376,6 +376,8 @@ def programme_detail(programme, data, who):
     block = panel.block(challenge, programme["solves"], team, current_phase()) or {}
     user = get_current_user()
     files = []
+    if challenge.type == "ltf_personalized" and team is not None:
+        files.append({"name": "Download My Challenge", "url": url_for("ltf_files.download", challenge_id=challenge.id)})
     for f in challenge.files:
         token = serialize({"user_id": user.id, "team_id": team.id if team else None, "file_id": f.id})
         files.append({"name": os.path.basename(f.location), "url": url_for("views.files", path=f.location, token=token)})

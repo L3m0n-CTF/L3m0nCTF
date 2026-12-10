@@ -2,7 +2,7 @@
 
 ## Platform VM
 
-Use the source bundle for the release checkout and load the archive matching the VM architecture. The archive contains the platform image and its MariaDB and Redis dependencies. Generate the deployment secrets and set the organiser password through the protected file before starting. See the [standalone quick start](quickstart.md).
+For personalized static downloads, check out `codex/finals-team-files` and build the platform from source. Follow [team file setup](team-files.md) for the upgrade, roster and publication steps. The older V2 archive contains the previous application. For a new installation, first generate deployment secrets and set the organizer password as described in the [standalone quick start](quickstart.md).
 
 Set `L3MON_BIND` to the event-facing IP and `L3MON_PORT` to the desired port. If a campus reverse proxy terminates HTTPS, bind the backend where that proxy can reach it. MariaDB and Redis stay on the internal Compose network. Keep the MariaDB `dbdata` and platform `data` volumes when replacing the application container.
 

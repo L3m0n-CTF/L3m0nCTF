@@ -29,7 +29,7 @@ def check_fixture(router, host, up=True):
         except HTTPError as error:
             if not up and error.code in (404, 410):
                 return
-        except URLError:
+        except (URLError, TimeoutError):
             pass
         time.sleep(1)
     raise RuntimeError("The router did not report the expected instance state")

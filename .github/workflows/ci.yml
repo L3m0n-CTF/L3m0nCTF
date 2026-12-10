@@ -246,10 +246,12 @@ jobs:
       - name: The quick start and the production secrets refuse each other
         run: |
           echo throwaway > "$RUNNER_TEMP/secret-key"
-          if out="$(docker run --rm -e L3MON_QUICKSTART=1 -v "$RUNNER_TEMP/secret-key:/run/secrets/SECRET_KEY:ro" l3mon/ctfd:L3m0n-Pl4tf0rm-v2 2>&1)"; then
+          if out="$(docker run --rm -e L3MON_QUICKSTART=1 -v "$RUNNER_TEMP/secret-key:/run/secrets/SECRET_KEY:ro" l3mon/ctfd:finals-team-files 2>&1)"; then
             echo "the container started although it had both"; exit 1
           fi
           echo "$out" | grep -q "Refusing to start"
+        - name: Check all 101 team file assignments on the disposable runner
+          run: python tools/finals_team_files_check.py --url http://127.0.0.1:8000
       - name: Logs, when something failed
         if: failure()
         run: docker compose logs --no-color --tail 200
