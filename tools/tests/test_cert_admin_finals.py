@@ -347,8 +347,11 @@ def test_an_edit_is_backed_up_and_logged_with_the_old_and_the_new_values(publish
     code = published.codes[2]
     up = new_pdf_for(published, code)
     admin.edit(published.cfg, code, name="Neo Anderson", studio="Zion Crew", pdf_path=up, assume_yes=True, who="superior")
-    backups = sorted(Path(published.cfg["BACKUPS"]).glob("credentials-*.sqlite"))
-    old = sqlite3.connect(backups[-1])
+    # the edit's backup is the one named after the certificate; picking "the last by name" fails when the add and the edit run in the same second
+    # (a code sorts before the word "add"), which a fast machine does and a slow one does not
+    backups = list(Path(published.cfg["BACKUPS"]).glob(f"credentials-*-{code}.sqlite"))
+    assert len(backups) == 1
+    old = sqlite3.connect(backups[0])
     assert old.execute("select username, studio_name from credentials where verify_code = ?", (code,)).fetchone() == ("Alan Turing", "Dummy Studio 1")
     old.close()
     line = [ln for ln in Path(published.cfg["LOG"]).read_text(encoding="utf-8").splitlines() if "\tedit\t" in ln][-1]
