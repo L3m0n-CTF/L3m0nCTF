@@ -298,8 +298,8 @@ fingerprint).
 **To undo a change:** run the command again with the old name and the old PDF. (The backups are there if the database itself must go back.)
 
 **What it does not do:** issue new certificates by itself (that is `verify issue` from the owner's computer, or `cert-admin add` for the finals, below),
-change an organiser's certificate, publish a held-back code, and change the cards on the players' studio pages (they hold only the code, which does not
-change).
+change an organiser's certificate before the organisers are published (see "The organisers' certificates"), publish a held-back code, and change the cards on the
+players' studio pages (they hold only the code, which does not change).
 
 ### The finals certificates (winners and finalists)
 
@@ -341,7 +341,8 @@ cert-admin selftest                                      # OK again: the 1,250 p
 ```
 
 `add` puts exactly the new pages and PDFs on the live site (it refuses if any other file would differ) and stores the records in the same step; an
-organiser in the list is stored in the record only (an organiser has no page). It never changes a record that exists: the same list run again only
+organiser in the list is stored in the record only, until the organisers are published (next section: from then on an organiser added with `add` gets his page and
+his PDF in the same step, and the PDF must be in the folder). It never changes a record that exists: the same list run again only
 makes the live files match, so a run that stopped half way is finished by running the same command again.
 
 **Changing a name or a studio later** (the code, the place and the date stay): make the corrected certificate on the laptop, upload it, run `edit`:
@@ -372,6 +373,45 @@ not change is refused, unless it is identical to the one already live (so the fo
 BE HALF UPDATED"), run the same command again with the same files: it sees which live files are behind the record and finishes them.
 **Keep the winners' design on the VM exactly as it was when the winners were published**: every later check compares against it, so `selftest` and
 `edit` stop if it is missing or different.
+
+### The organisers' certificates
+
+The organisers are in the record from the start (`ORG`, role "Organizer", 12 December 2026) but had no page. Their certificates are **the designer's own PDFs**
+(Canva): nothing is printed on the server, and the server only checks and stores them. Publishing is one checked step, like the winners'.
+
+**The files.** One single-page PDF per organiser, named `<CODE>.pdf` and **titled with its own code** (`Certificate of Recognition · L3m0n CTF 2026 · <CODE>`; the
+server refuses a PDF whose title names another code, or none). A designer's multi-page export is split page by page with any PDF tool. **Before anything goes up,
+read every page's QR code back and compare it with the code printed on the same page** (it must decode to `https://verify.l3m0nctf.xyz/<CODE>`): the first export of
+the organisers' certificates had one page whose printed code and QR carried an extra character, and its QR led to an address that does not exist. Such a page is
+corrected on a copy (the designer's file stays as received) or sent back to be re-exported.
+
+**The list.** The same JSON as `add` takes, one entry per organiser and **every organiser of the record, none left out**: `verify_code`, `category` (`ORG`),
+`issue_date`, `source_ref` (as the record has it) and `name` (**as printed on the certificate**). Each entry must match its record in everything but the name; where
+the certificate shows a fuller name than the record, the record is corrected to the certificate's in the same step.
+
+**On the VM, once (the owner's yes first, because it changes the platform VM).**
+
+```bash
+sudo bash tools/ops/cert-admin-update.sh --dry-run --template-org tools/ops/cert-admin-org-design.svg      # from ~/L3m0nCTF, the release with these tools
+sudo bash tools/ops/cert-admin-update.sh --template-org tools/ops/cert-admin-org-design.svg
+cert-admin selftest                                       # OK before anything is published
+cert-admin publish-organisers --rows ~/org-rows.json --pdf-dir ~/org-pdfs --dry-run      # says which names change, from what to what
+cert-admin publish-organisers --rows ~/org-rows.json --pdf-dir ~/org-pdfs                 # the records, the pages and the PDFs in one checked step
+cert-admin selftest                                       # OK again: the other certificates did not change
+```
+
+`org-template.svg` is only the server's way to tell the organisers' certificates from ones it would have to print (it is never printed from; it holds no name and no
+code). Install it once and never change it. The step refuses before it writes anything unless: the list holds every valid organiser of the record and nothing
+else, every entry matches its record (code, date, source), nothing is held back or withdrawn in it, every PDF is a plain one-page PDF titled with its own code, and
+no other PDF is in the folder. Then, exactly like `add`, it builds the whole site twice from copies of the record and refuses unless the only difference is the
+organisers' new pages and PDFs, backs up the real record, corrects the names, sets the flag `organisers_published` in it (from then on every build of the site, the
+selftest included, has the organisers' pages), and swaps the files in. The pages are public like every other certificate page, and carry the same "do not index"
+header. If it stops during the swap it says `HALF UPDATED`: **run the same command again**.
+
+**Later.** A name is corrected by running the same command again with the corrected list and the new PDFs of **only** the organisers who change: the others are left
+alone, and a PDF for an organiser whose name does not change is refused (unless it is the one already live). `cert-admin put-pdf CODE --pdf FILE` replaces only a PDF.
+A new organiser is made with `verify issue` on the laptop and put on with `cert-admin add` (list + PDF). **The way back** from a certificate put on a wrong code is
+`cert-admin withdraw CODE "why"`: the page then says the certificate was withdrawn, without any name, and the PDF is removed.
 
 ### One-time set-up (the owner, after his yes: it changes the platform VM)
 

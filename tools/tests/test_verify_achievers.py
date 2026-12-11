@@ -126,6 +126,22 @@ def test_a_title_in_a_plain_text_string_is_read_too():
     assert achievers.pdf_title(b"%PDF-1.4\n1 0 obj\n<< /Title (Certificate \\(copy\\) L3M0N26-ACH-CCCCC) >>\nendobj\n%%EOF\n") == "Certificate (copy) L3M0N26-ACH-CCCCC"
 
 
+def test_a_title_written_with_octal_escapes_is_read_back():
+    """PDF text strings may write any character as \\ddd (pypdf writes the dot as \\267 and every hyphen as \\055): a certificate saved by an editor still names its code."""
+    data = b"%PDF-1.4\n1 0 obj\n<< /Title (Certificate of Recognition \\267 L3m0n CTF 2026 \\267 L3M0N26\\055ORG\\0557K3WQ) >>\nendobj\n%%EOF\n"
+    assert achievers.pdf_title(data) == "Certificate of Recognition \u00b7 L3m0n CTF 2026 \u00b7 L3M0N26-ORG-7K3WQ"
+
+
+def test_an_octal_escape_takes_one_to_three_digits_and_no_more():
+    data = b"%PDF-1.4\n1 0 obj\n<< /Title (\\53 \\1011 \\0053 \\8) >>\nendobj\n%%EOF\n"
+    assert achievers.pdf_title(data) == "+ A1 \x053 8"
+
+
+def test_a_utf16_title_written_with_octal_escapes_is_read_back():
+    data = b"%PDF-1.4\n1 0 obj\n<< /Title (\\376\\377\\000L\\0003\\000M\\0000\\000N\\000\\055\\000O) >>\nendobj\n%%EOF\n"
+    assert achievers.pdf_title(data) == "L3M0N-O"
+
+
 def test_a_pdf_without_a_title_has_none():
     assert achievers.pdf_title(b"%PDF-1.4\n%%EOF\n") is None
 

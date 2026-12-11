@@ -127,6 +127,13 @@ def read_rows(path) -> list[store.Credential]:
 
 _TITLE = re.compile(rb"/Title\s*(?:<([0-9A-Fa-f\s]*)>|\(((?:[^()\\]|\\.)*)\))")
 _ESCAPES = {b"n": b"\n", b"r": b"\r", b"t": b"\t", b"b": b"\b", b"f": b"\f", b"(": b"(", b")": b")", b"\\": b"\\"}
+_ESCAPE = re.compile(rb"\\(?:([0-7]{1,3})|(.))", re.S)
+
+
+def _unescape(m: re.Match) -> bytes:
+    """One backslash escape of a PDF text string: a character as one to three octal digits (`\\267`, `\\055`: what pypdf and most editors write), or a letter escape."""
+    octal, other = m.groups()
+    return bytes([int(octal, 8) & 0xFF]) if octal else _ESCAPES.get(other, other)
 
 
 def pdf_title(data: bytes) -> str | None:
@@ -138,7 +145,7 @@ def pdf_title(data: bytes) -> str | None:
         h = re.sub(rb"\s", b"", m.group(1)).decode()
         raw = bytes.fromhex(h + ("0" if len(h) % 2 else ""))
     else:
-        raw = re.sub(rb"\\(.)", lambda e: _ESCAPES.get(e.group(1), e.group(1)), m.group(2), flags=re.S)
+        raw = _ESCAPE.sub(_unescape, m.group(2))
     if raw.startswith(b"\xfe\xff"):
         return raw[2:].decode("utf-16-be", errors="replace")
     return raw.decode("latin-1")

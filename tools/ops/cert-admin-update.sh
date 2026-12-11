@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# tools/ops/cert-admin-update.sh - bring the cert-admin tools on the platform VM up to date, and put the winners' (finalists') certificate design where cert-admin
-# looks for it. Run it ON the VM, with sudo, from the repository checkout that holds the new tools, and only after the owner's yes (docs/runbooks/22-verify-portal.md,
+# tools/ops/cert-admin-update.sh - bring the cert-admin tools on the platform VM up to date, and put the certificate designs (winners', finalists', and the
+# organisers' stand-in) where cert-admin looks for them. Run it ON the VM, with sudo, from the repository checkout that holds the new tools, and only after the owner's yes (docs/runbooks/22-verify-portal.md,
 # "The finals certificates"):
 #
-#   sudo bash tools/ops/cert-admin-update.sh --template-ach /tmp/ach-template.svg [--template-app /tmp/app-template.svg] [--dry-run]
+#   sudo bash tools/ops/cert-admin-update.sh --template-ach /tmp/ach-template.svg [--template-app /tmp/app-template.svg] [--template-org FILE] [--dry-run]
 #
 #   --template-ach FILE   the winners' design: byte for byte the file the winners' PDFs were printed from (it is COPIED in; delete yours afterwards)
 #   --template-app FILE   the finalists' design, when finalists' certificates are published too
+#   --template-org FILE   the organisers' stand-in design: tools/ops/cert-admin-org-design.svg of this checkout (the organisers' certificates are the designer's PDFs,
+#                         nothing is printed from it; the server only needs it to tell them from ones it would have to print). Install it once, never change it
 #   --replace-template    replace a design that is already there with a DIFFERENT one. Refused otherwise: every PDF printed from the old file would no longer match
 #   --dry-run             say what it would do, change nothing (needs no sudo)
 #
@@ -24,7 +26,7 @@ OPT="${OPT:-/opt/l3mon-cert-admin}"
 BIN="${BIN:-/usr/local/bin/cert-admin}"
 DRY=0
 REPLACE=0
-ACH="" APP=""
+ACH="" APP="" ORG=""
 
 die() { echo "STOP: $*" >&2; exit 1; }
 say() { echo "== $*"; }
@@ -35,6 +37,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --template-ach) ACH="${2:-}"; shift 2 ;;
     --template-app) APP="${2:-}"; shift 2 ;;
+    --template-org) ORG="${2:-}"; shift 2 ;;
     --replace-template) REPLACE=1; shift ;;
     --dry-run) DRY=1; shift ;;
     -h | --help) usage ;;
@@ -50,11 +53,12 @@ getent group "$GROUP" >/dev/null 2>&1 || die "the group $GROUP does not exist: c
 [ -d "$PRIV" ] || die "$PRIV does not exist: cert-admin was never set up here"
 [ -f "$PRIV/credentials.sqlite" ] || die "$PRIV/credentials.sqlite does not exist: cert-admin was never set up here"
 [ -x "$BIN" ] || die "$BIN does not exist: cert-admin was never set up here"
-for f in "$ACH" "$APP"; do
+for f in "$ACH" "$APP" "$ORG"; do
   [ -z "$f" ] || [ -f "$f" ] || die "no such file: $f"
 done
-if [ -z "$ACH" ] && [ -z "$APP" ]; then
+if [ -z "$ACH" ] && [ -z "$APP" ] && [ -z "$ORG" ]; then
   [ -f "$PRIV/ach-template.svg" ] || echo "   note: no winners' design is installed yet ($PRIV/ach-template.svg): give --template-ach before publishing winners"
+  [ -f "$PRIV/org-template.svg" ] || echo "   note: no organisers' design is installed yet ($PRIV/org-template.svg): give --template-org before publishing the organisers"
 fi
 
 sha() { sha256sum "$1" | cut -d' ' -f1; }
@@ -72,7 +76,8 @@ place_design() {  # place_design NAME SOURCE: copy a design in, refusing to swap
 say "1. the designs in $PRIV"
 place_design ach-template.svg "$ACH"
 place_design app-template.svg "$APP"
-[ -n "$ACH$APP" ] || echo "   (no design was given: none is changed)"
+place_design org-template.svg "$ORG"
+[ -n "$ACH$APP$ORG" ] || echo "   (no design was given: none is changed)"
 
 say "2. the tools in $OPT (the copy that is there is kept as $OPT.previous)"
 NEW="$OPT.new-$$"

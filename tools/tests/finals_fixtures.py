@@ -11,6 +11,13 @@ ACH_DESIGN = """<svg xmlns="http://www.w3.org/2000/svg" width="297mm" height="21
 <rect id="qr" x="900" y="600" width="120" height="120" data-dark="#000000" data-light="#ffffff"/>
 </svg>
 """
+# what the organisers' design is to the server: only the identity the PDFs are matched with (the PDFs come from the designer, nothing is printed here)
+ORG_DESIGN = """<svg xmlns="http://www.w3.org/2000/svg" width="842.25px" height="595.5px" viewBox="0 0 842.25 595.5">
+<text id="holder" x="100" y="200" font-size="30">{{NAME}}</text>
+<text x="500" y="560" font-size="12">{{CODE}} · {{DATE}}</text>
+<rect id="qr" x="650" y="300" width="100" height="100"/>
+</svg>
+"""
 SUFFIXES = ["CCCCC", "DDDDD", "FFFFF", "GGGGG", "HHHHH", "JJJJJ", "KKKKK", "LLLLL"]
 PEOPLE = ["Ada Lovelace", "Grace Hopper", "Alan Turing", "Linus Torvalds", "Margaret Hamilton", "Dennis Ritchie", "Ken Thompson", "Barbara Liskov"]
 ORG_CODE = "L3M0N26-ORG-XQ7R2"

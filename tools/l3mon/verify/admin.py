@@ -5,6 +5,7 @@
     cert-admin edit CODE --name "N" --studio "S" --pdf CODE.pdf  a WINNER's (or finalist's) name and/or studio: nothing else of the record can change
     cert-admin edit-many --rows fixed.json --pdf-dir DIR       the real names of the whole list in one step (what differs from the record is corrected)
     cert-admin add --rows rows.json --pdf-dir DIR              publish the winners' (and finalists') certificates in one safe step, with their records
+    cert-admin publish-organisers --rows org.json --pdf-dir DIR  publish the organisers' certificates (the designer's PDFs) with the names printed on them; later: correct a name
     cert-admin upgrade-db                                      once: bring the credentials database to schema 3 (five winning places); keeps a backup
     cert-admin put-pdf CODE --pdf the-new.pdf                  only the PDF (the name stays)
     cert-admin withdraw CODE "reason"                          the page says the certificate is withdrawn, the PDF goes
@@ -58,6 +59,7 @@ DEFAULTS = {
     "TEMPLATE": "/etc/l3mon/verify/private/par-template.svg",  # the design the live site was made with (participants)
     "TEMPLATE_ACH": "/etc/l3mon/verify/private/ach-template.svg",  # the winners' design, byte for byte the one the PDFs were printed from (needed once winners are live)
     "TEMPLATE_APP": "/etc/l3mon/verify/private/app-template.svg",  # the finalists' design (only when finalists' certificates are live)
+    "TEMPLATE_ORG": "/etc/l3mon/verify/private/org-template.svg",  # the organisers' design: only the identity the designer's PDFs are matched with (nothing is printed here)
     "SPONSORS": "/etc/l3mon/verify/private/sponsors",           # the sponsor folder the live site was made with
     "WORK": "/var/tmp/l3mon-cert-admin",                        # scratch space, on the same disk as LIVE (hard links are used when they are allowed)
     "LOG": "/etc/l3mon/verify/private/cert-admin.log",
@@ -70,6 +72,14 @@ MAX_PDF = 5 * 1024 * 1024
 # the superior's own file, and every upload is logged with its fingerprint)
 _BAD_PDF = (rb"/JavaScript", rb"/JS(?![A-Za-z])", rb"/Launch", rb"/EmbeddedFile", rb"/SubmitForm", rb"/ImportData", rb"/GoToR", rb"/Encrypt", rb"/RichMedia", rb"/XFA")
 _PAGE = re.compile(rb"/Type\s*/Page(?![A-Za-z])")
+_STREAM_BODY = re.compile(rb"(?<![A-Za-z])stream[\r\n]+.*?endstream", re.S)
+
+
+def _syntax(data: bytes) -> bytes:
+    """The PDF without the data inside its streams. A stream is compressed binary (a font, an image, the page's drawing): three of its random bytes can spell `/JS`,
+    which has happened with a certificate from Canva (an embedded font). What the safety scan looks for is written in the PDF's own syntax: the dictionaries,
+    including a stream's own dictionary, which come before its `stream` keyword."""
+    return _STREAM_BODY.sub(b"stream endstream", data)
 _ASSET = re.compile(r"""(?:href|src)="(/assets/[^"]+)"|url\((/assets/[^)]+)\)""")
 
 
@@ -135,10 +145,11 @@ def read_pdf(path) -> bytes:
         raise AdminError(f"{p.name} does not start like a PDF")
     if b"%%EOF" not in data[-2048:]:
         raise AdminError(f"{p.name} has no end of file mark: the upload may be incomplete")
-    if len(_PAGE.findall(data)) > 1:
+    syntax = _syntax(data)
+    if len(_PAGE.findall(syntax)) > 1:
         raise AdminError(f"{p.name} has more than one page: a certificate is one page")
     for pattern in _BAD_PDF:
-        if re.search(pattern, data):
+        if re.search(pattern, syntax):
             raise AdminError(f"{p.name} holds {pattern.decode().split('(')[0]}: a certificate must be a plain PDF (no scripts, actions, attachments or encryption); save it again as a plain PDF")
     return data
 
@@ -162,6 +173,27 @@ def _held(cfg) -> set[str]:
     return set(cfg["HELD_BACK"].split())
 
 
+# Until the organisers' certificates are published, an organiser is a record and nothing else: every build of the site leaves them out. Publishing them sets this
+# flag in the record's own `meta` table, in the same step that adds their pages and PDFs, so a build from a record with the flag includes them and one without does not.
+ORG_FLAG = "organisers_published"
+
+
+def _flag_set(conn: sqlite3.Connection) -> bool:
+    try:
+        row = conn.execute("select value from meta where key = ?", (ORG_FLAG,)).fetchone()
+    except sqlite3.Error:
+        return False
+    return row is not None and row[0] == "1"
+
+
+def _organisers_published(cfg) -> bool:
+    conn = _ro(cfg)
+    try:
+        return _flag_set(conn)
+    finally:
+        conn.close()
+
+
 def _ro(cfg) -> sqlite3.Connection:
     master = Path(cfg["MASTER"])
     if not master.is_file():
@@ -174,12 +206,12 @@ FINALS = ("ACH", "APP")
 
 
 def _changeable(cfg, code: str, *, allow_withdrawn: bool = False, categories: tuple = PARTICIPANTS) -> tuple:
-    """The row (category, status, username, studio, place, issue date) of a valid, published code of one of these categories, or an AdminError saying why not."""
+    """The row (category, status, username, studio, place, issue date, name) of a valid, published code of one of these categories, or an AdminError saying why not."""
     if not codes.CODE_RE.match(code or ""):
         raise AdminError(f"{code!r} is not a certificate code (it reads like L3M0N26-PAR-BKXQT)")
     conn = _ro(cfg)
     try:
-        row = conn.execute("select category, status, username, studio_name, studio_rank, issue_date from credentials where verify_code = ?", (code,)).fetchone()
+        row = conn.execute("select category, status, username, studio_name, studio_rank, issue_date, name from credentials where verify_code = ?", (code,)).fetchone()
     finally:
         conn.close()
     if row is None:
@@ -189,6 +221,9 @@ def _changeable(cfg, code: str, *, allow_withdrawn: bool = False, categories: tu
             raise AdminError(f"{code} is a participant (PAR) code: change it with `cert-admin rename`")
         if row[0] in FINALS:
             raise AdminError(f"{code} is a {row[0]} code: winners' and finalists' certificates are changed with `cert-admin edit`")
+        if _organisers_published(cfg):
+            raise AdminError(f"{code} is an organiser's code: the name of a published organiser's certificate is changed with `cert-admin publish-organisers` "
+                             "(the corrected list and the new PDF), and only its PDF with `cert-admin put-pdf`")
         raise AdminError(f"{code} is a {row[0]} code: an organiser's certificate is not handled here")
     if code in _held(cfg):
         raise AdminError(f"{code} is held back and not published: there is nothing live to correct")
@@ -211,6 +246,7 @@ def find(cfg, text: str) -> list[dict]:
     conn = _ro(cfg)
     try:
         rows = conn.execute("select verify_code, category, status, name, username, studio_name, studio_rank, issue_date from credentials order by id").fetchall()
+        organisers_live = _flag_set(conn)
     finally:
         conn.close()
     held = _held(cfg)
@@ -219,7 +255,8 @@ def find(cfg, text: str) -> list[dict]:
         who = name if cat == "ORG" else user
         if not any(needle in (v or "").casefold() for v in (code, who, studio)):
             continue
-        note = "held back: not published" if code in held else "organiser: not handled here" if cat == "ORG" else ""
+        org_note = "organiser: changed with publish-organisers" if organisers_live else "organiser: not handled here"
+        note = "held back: not published" if code in held else org_note if cat == "ORG" else ""
         out.append({"code": code, "category": cat, "status": status, "name": who, "studio": studio or "", "note": note, "rank": rank, "issue_date": issued})
     return out
 
@@ -426,7 +463,8 @@ def _publishable(cfg, source: Path, dest: Path) -> None:
     shutil.copyfile(source, dest)
     c = sqlite3.connect(dest)
     try:
-        c.execute("delete from credentials where category = 'ORG'")
+        if not _flag_set(c):
+            c.execute("delete from credentials where category = 'ORG'")      # the organisers are published only once their flag is set (publish-organisers)
         for held in _held(cfg):
             c.execute("delete from credentials where verify_code = ?", (held,))
         c.commit()
@@ -434,7 +472,7 @@ def _publishable(cfg, source: Path, dest: Path) -> None:
         c.close()
 
 
-DESIGN_SETTING = {"PAR": "TEMPLATE", "ACH": "TEMPLATE_ACH", "APP": "TEMPLATE_APP"}
+DESIGN_SETTING = {"PAR": "TEMPLATE", "ACH": "TEMPLATE_ACH", "APP": "TEMPLATE_APP", "ORG": "TEMPLATE_ORG"}
 
 
 def _designs(cfg) -> dict:
@@ -667,16 +705,18 @@ def rename(cfg, code: str, new_name: str, pdf_path=None, *, dry_run: bool = Fals
 
 
 def put_pdf(cfg, code: str, pdf_path, *, dry_run: bool = False, assume_yes: bool = False, who: str | None = None) -> Result:
-    row = _changeable(cfg, code, categories=PARTICIPANTS + FINALS)
-    pdf = read_certificate_pdf(pdf_path, code) if row[0] in FINALS else read_pdf(pdf_path)
-    plan = (f"{code} (name {row[2]!r}, studio {row[3]!r}): the PDF {Path(pdf_path).name} ({len(pdf)} bytes, fingerprint {_sha(pdf)[:12]}) replaces the live one; "
-            f"nothing else changes.")
+    row = _changeable(cfg, code, categories=PARTICIPANTS + FINALS + (("ORG",) if _organisers_published(cfg) else ()))
+    organiser = row[0] == "ORG"
+    pdf = read_certificate_pdf(pdf_path, code) if row[0] in FINALS or organiser else read_pdf(pdf_path)
+    holder = row[6] if organiser else row[2]
+    plan = (f"{code} (name {holder!r}" + ("" if organiser else f", studio {row[3]!r}") + f"): the PDF {Path(pdf_path).name} ({len(pdf)} bytes, "
+            f"fingerprint {_sha(pdf)[:12]}) replaces the live one; nothing else changes.")
     if dry_run:
         return Result(False, plan, code)
     if not _confirm(plan, assume_yes):
         return Result(False, plan, code)
     changed = _apply(cfg, action="put-pdf", code=code, mutate=None, pdf=pdf, expect_changed={f"c/{code}.pdf"}, expect_removed=set(),
-                     old=row[2], new=row[2], who=who or who_am_i(), check_page=None)
+                     old=holder, new=holder, who=who or who_am_i(), check_page=None)
     return Result(True, plan, code, changed)
 
 
@@ -684,16 +724,19 @@ def withdraw(cfg, code: str, reason: str, *, dry_run: bool = False, assume_yes: 
     reason = (reason or "").strip()
     if not reason:
         raise AdminError("a withdrawal needs a reason (it is kept privately, never shown)")
-    row = _changeable(cfg, code, allow_withdrawn=True, categories=PARTICIPANTS + FINALS)
+    # an organiser's certificate can be withdrawn once the organisers are published (it is the way back from a certificate put on the wrong code)
+    row = _changeable(cfg, code, allow_withdrawn=True, categories=PARTICIPANTS + FINALS + (("ORG",) if _organisers_published(cfg) else ()))
     again = row[1] == "withdrawn"        # an earlier run changed the record and stopped before the files: only the files are finished now
-    plan = (f"{code} ({row[2]!r}, studio {row[3]!r}) is WITHDRAWN: its page says so without any name, its PDF is removed. Reason (private): {reason}"
+    holder = f"{row[6]!r}" if row[0] == "ORG" else f"{row[2]!r}, studio {row[3]!r}"
+    plan = (f"{code} ({holder}) is WITHDRAWN: its page says so without any name, its PDF is removed. Reason (private): {reason}"
             + ("  [already withdrawn in the record: only the live files are made to match]" if again else ""))
     if dry_run:
         return Result(False, plan, code)
     if not _confirm(plan, assume_yes):
         return Result(False, plan, code)
     changed = _apply(cfg, action="withdraw", code=code, mutate=None if again else (lambda conn: store.withdraw(conn, code, reason)), pdf=None,
-                     expect_changed={f"c/{code}.html"}, expect_removed={f"c/{code}.pdf"}, old=row[2], new=f"withdrawn: {reason}", who=who or who_am_i(), check_page=None)
+                     expect_changed={f"c/{code}.html"}, expect_removed={f"c/{code}.pdf"}, old=row[6] if row[0] == "ORG" else row[2], new=f"withdrawn: {reason}", who=who or who_am_i(),
+                     check_page=None)
     return Result(True, plan, code, changed)
 
 
@@ -782,8 +825,9 @@ def _insert_rows(rows):
 
 
 def add(cfg, rows_path, pdf_dir, *, dry_run: bool = False, assume_yes: bool = False, who: str | None = None) -> Result:
-    """Put new certificates on the platform: the winners' (and finalists') records, pages and PDFs, in one checked step, and organisers' records (no page). The
-    list is the file `verify pdfs` was given; <pdf-dir>/<CODE>.pdf is the certificate of each winner and finalist."""
+    """Put new certificates on the platform: the winners' (and finalists') records, pages and PDFs, in one checked step, and organisers' records (no page, until
+    the organisers' certificates are published with `publish-organisers`; from then on a new organiser gets a page and a PDF like a winner). The list is the file
+    `verify pdfs` was given; <pdf-dir>/<CODE>.pdf is the certificate of each winner and finalist (and of each organiser, once they are published)."""
     try:
         rows = achievers.read_rows(rows_path)
     except achievers.RowsError as exc:
@@ -791,7 +835,8 @@ def add(cfg, rows_path, pdf_dir, *, dry_run: bool = False, assume_yes: bool = Fa
     if not rows:
         raise AdminError("the list holds no certificates")
     _require_current_schema(cfg)
-    finals = [r for r in rows if r.category in FINALS]
+    organisers_live = _organisers_published(cfg)
+    finals = [r for r in rows if r.category in FINALS + (("ORG",) if organisers_live else ())]       # the ones that get a page and a PDF
     pdf_dir = Path(pdf_dir)
     if finals and not pdf_dir.is_dir():
         raise AdminError(f"no such folder: {pdf_dir} (it holds <CODE>.pdf for every winner)")
@@ -831,7 +876,9 @@ def add(cfg, rows_path, pdf_dir, *, dry_run: bool = False, assume_yes: bool = Fa
     wins = [r for r in finals if r.category == "ACH"]
     apps = [r for r in finals if r.category == "APP"]
     orgs = [r for r in rows if r.category == "ORG"]
-    lines = [f"ADD {len(wins)} winners' and {len(apps)} finalists' certificates (record, verify page and PDF each) and {len(orgs)} organiser(s) (record only: an organiser has no page)"
+    organisers = (f" and {len(orgs)} organisers' certificates (record, verify page and PDF each)" if organisers_live
+                  else f" and {len(orgs)} organiser(s) (record only: an organiser has no page)")
+    lines = [f"ADD {len(wins)} winners' and {len(apps)} finalists' certificates (record, verify page and PDF each)" + organisers
              + (f"; {already} of them are already in the record, so only the live files are made to match" if already else "") + ":"]
     for r in rows:
         lines.append(f"  {r.verify_code}  " + (f"{r.name} (organiser)" if r.category == "ORG" else f"{r.username}, studio {r.studio_name}, place {codes.ordinal(r.studio_rank)}"))
@@ -844,7 +891,7 @@ def add(cfg, rows_path, pdf_dir, *, dry_run: bool = False, assume_yes: bool = Fa
     expect = {f"c/{r.verify_code}.{ext}" for r in finals for ext in ("html", "pdf")}
     changed = _apply(cfg, action="add", code="add", mutate=_insert_rows(rows), pdf=None, pdfs=pdfs, expect_changed=set(), expect_added=expect, expect_removed=set(),
                      old="-", new=f"{len(rows)} certificates", who=who or who_am_i(),
-                     check_page={r.verify_code: [r.username, r.studio_name] for r in finals}, log_items=items)
+                     check_page={r.verify_code: [r.name] if r.category == "ORG" else [r.username, r.studio_name] for r in finals}, log_items=items)
     return Result(True, plan, "", changed, [r.verify_code for r in rows])
 
 
@@ -885,6 +932,8 @@ def edit_many(cfg, rows_path, pdf_dir, *, dry_run: bool = False, assume_yes: boo
         rec = have.get(r.verify_code)
         if r.category == "ORG":
             if rec != _as_recorded(r):
+                if _organisers_published(cfg):
+                    raise AdminError(f"{r.verify_code} (an organiser) is not as the record holds it: a published organiser's certificate is changed with `cert-admin publish-organisers`, not here")
                 raise AdminError(f"{r.verify_code} (an organiser) is not as the record holds it: organisers are not changed here")
             continue
         if rec is None:
@@ -942,6 +991,127 @@ def edit_many(cfg, rows_path, pdf_dir, *, dry_run: bool = False, assume_yes: boo
     return Result(True, plan, "", changed, [r.verify_code for r, *_ in changes])
 
 
+def _set_organisers(changes: dict[str, str]):
+    """The ONLY change a publication makes to the record: the organisers whose certificate shows a different name get that name, and the flag that says the
+    organisers are published is set. The code, the date and the source of every record stay."""
+    def run(conn: sqlite3.Connection) -> None:
+        for code, name in changes.items():
+            n = conn.execute("update credentials set name = ? where verify_code = ? and category = 'ORG' and status = 'valid'", (name, code)).rowcount
+            if n != 1:
+                raise AdminError(f"{code}: {n} records changed instead of one: refused")
+        conn.execute("insert or replace into meta (key, value) values (?, '1')", (ORG_FLAG,))
+    return run
+
+
+def publish_organisers(cfg, rows_path, pdf_dir, *, dry_run: bool = False, assume_yes: bool = False, who: str | None = None) -> Result:
+    """Publish the organisers' certificates, or bring them up to a corrected list. The certificates are the designer's: <pdf-dir>/<CODE>.pdf, one single-page PDF
+    each, titled with its own code. The list (the same file format `add` takes) holds EVERY organiser of the record with the name printed on his certificate. Each
+    entry must match its record in everything but the name; where the name differs the record is corrected to the certificate's, in the same checked step that
+    adds the page and the PDF. The first run publishes all of them (and sets the flag that makes every later build of the site include the organisers); a later
+    run changes only the organisers whose name differs or whose live files are behind, so it is also how a name is corrected."""
+    try:
+        rows = achievers.read_rows(rows_path)
+    except achievers.RowsError as exc:
+        raise AdminError(str(exc)) from None
+    if not rows:
+        raise AdminError("the list holds no organisers")
+    notorg = [r.verify_code for r in rows if r.category != "ORG"]
+    if notorg:
+        raise AdminError(f"{', '.join(notorg[:3])} is not an organiser: this list is for organisers only (winners and finalists are published with `cert-admin add`)")
+    once = {r.verify_code for r in rows}
+    if len(once) != len(rows):
+        raise AdminError("an organiser is in the list twice")
+    _require_current_schema(cfg)
+    held = _held(cfg)
+    conn = _ro(cfg)
+    try:
+        have = {c: tuple(r) for c, *r in conn.execute(f"select verify_code, {_SAME} from credentials where category = 'ORG'")}
+        flagged = _flag_set(conn)
+    finally:
+        conn.close()
+    names_in_record = {c: r[3] for c, r in have.items()}
+    for r in rows:
+        if r.verify_code in held:
+            raise AdminError(f"{r.verify_code} is on the held-back list of this server: it is not published, so it is not in this list")
+        rec = have.get(r.verify_code)
+        if rec is None:
+            raise AdminError(f"{r.verify_code} is not an organiser of the record: new organisers are added with `cert-admin add`")
+        if rec[7] != "valid":
+            raise AdminError(f"{r.verify_code} is {rec[7]}: only a valid certificate is published")
+        mine = _as_recorded(r)
+        if rec[:3] + rec[4:] != mine[:3] + mine[4:]:
+            raise AdminError(f"{r.verify_code}: only the name may differ from the record, but its date or its source does. Nothing was changed.")
+    left_out = sorted(c for c, rec in have.items() if rec[7] == "valid" and c not in held and c not in once)
+    if left_out:
+        raise AdminError(f"the list leaves out {', '.join(left_out[:3])}{' ...' if len(left_out) > 3 else ''} ({len(left_out)} organisers of the record): it must hold every "
+                         "organiser, so that none is published or corrected by accident")
+    live = Path(cfg["LIVE"])
+    if not (live / "build.json").is_file():
+        raise AdminError(f"{live} is not a published site (no build.json)")
+    live_digests = json.loads((live / "build.json").read_text(encoding="utf-8")).get("files", {})
+    if "ORG" not in _designs(cfg):
+        raise AdminError(f"this server has no design for ORG certificates (TEMPLATE_ORG = {cfg.get('TEMPLATE_ORG', '?')}): install it with tools/ops/cert-admin-update.sh")
+
+    def behind(r: store.Credential) -> bool:
+        """The live files are not the certificate's: no page or no PDF yet, a page that does not show the name, or a file that is not the one build.json holds."""
+        files = [live / "c" / f"{r.verify_code}.{ext}" for ext in ("html", "pdf")]
+        if not all(f.is_file() for f in files):
+            return True
+        if site.e(r.name) not in files[0].read_text(encoding="utf-8"):
+            return True
+        return any(live_digests.get(f"c/{f.name}") != site._file_digest(f) for f in files)
+
+    pending = [r for r in rows if names_in_record[r.verify_code] != r.name or behind(r)]
+    if not pending:
+        raise AdminError("nothing to change: every name in the list is already what the record holds, and the live pages and PDFs are the organisers' certificates")
+    pdf_dir = Path(pdf_dir)
+    if not pdf_dir.is_dir():
+        raise AdminError(f"no such folder: {pdf_dir} (it holds <CODE>.pdf for every organiser who is published or corrected)")
+    pdfs, lacking = {}, []
+    for r in pending:
+        path = pdf_dir / f"{r.verify_code}.pdf"
+        if path.is_file():
+            pdfs[r.verify_code] = read_certificate_pdf(path, r.verify_code)
+        else:
+            lacking.append(r.verify_code)
+    if lacking:
+        raise AdminError(f"no PDF in {pdf_dir} for {', '.join(lacking[:3])}{' ...' if len(lacking) > 3 else ''} ({len(lacking)} of {len(pending)}): every organiser who is "
+                         "published or corrected needs <CODE>.pdf")
+    stray = sorted(p.name for p in pdf_dir.glob("*.pdf") if p.stem not in pdfs
+                   and not (p.stem in once and (live / "c" / p.name).is_file() and (live / "c" / p.name).read_bytes() == p.read_bytes()))      # in place already: not a stray
+    if stray:
+        raise AdminError(f"{', '.join(stray[:3])}{' ...' if len(stray) > 3 else ''} in {pdf_dir} is not the certificate of an organiser who is published or corrected now "
+                         "(a code that is not in the list, or an organiser whose name does not change): remove it, so nothing is replaced by accident")
+    changes = {r.verify_code: r.name for r in pending if names_in_record[r.verify_code] != r.name}
+    first = not flagged
+    lines = [f"{'PUBLISH' if first else 'UPDATE'} {len(pending)} organiser certificate(s) of {len(rows)} (page and PDF each; the designer's PDFs are put on the live site as they are):"]
+    if changes:
+        lines.append(f"{len(changes)} of the {len(rows)} names on the certificates differ from the record: the record is corrected to the certificate's name.")
+    if first:
+        lines.append("The organisers become part of every later build of the site (a flag in the record).")
+    for r in pending:
+        if r.verify_code in changes:
+            lines.append(f"  {r.verify_code}  {names_in_record[r.verify_code]!r}  ->  {r.name!r}")
+        else:
+            lines.append(f"  {r.verify_code}  {r.name!r}" + ("" if first else "  [already in the record: an earlier run stopped half way, only the live files are made to match]"))
+    lines.append("No other file of the live site changes; the real record is backed up first.")
+    plan = "\n".join(lines)
+    if dry_run or not _confirm(plan, assume_yes):
+        return Result(False, plan, "", codes=[r.verify_code for r in pending])
+    expect_added, expect_changed = set(), set()
+    for r in pending:
+        for ext in ("html", "pdf"):
+            (expect_changed if (live / "c" / f"{r.verify_code}.{ext}").is_file() else expect_added).add(f"c/{r.verify_code}.{ext}")
+    # an organiser who was withdrawn (with `verify withdraw` on a laptop) is not in the list, but the site shows the notice "this certificate was withdrawn" for every
+    # withdrawn or replaced code once organisers are part of it: that page (no name, no PDF) is part of this step
+    expect_added |= {f"c/{c}.html" for c, rec in have.items() if rec[7] != "valid" and c not in held and not (live / "c" / f"{c}.html").is_file()}
+    items = [(r.verify_code, names_in_record[r.verify_code], r.name, _sha(pdfs[r.verify_code])) for r in pending]
+    changed = _apply(cfg, action="publish-organisers", code="publish-organisers", mutate=_set_organisers(changes), pdf=None, pdfs=pdfs, expect_changed=expect_changed,
+                     expect_added=expect_added, expect_removed=set(), old="-", new=f"{len(pending)} certificates", who=who or who_am_i(),
+                     check_page={r.verify_code: [r.name] for r in pending}, log_items=items)
+    return Result(True, plan, "", changed, [r.verify_code for r in pending])
+
+
 def upgrade_db(cfg, who: str | None = None) -> str:
     """Bring the credentials database on the platform to schema 3 (the top five studios are winners), once. Backs it up first; the live site is not touched."""
     master = Path(cfg["MASTER"])
@@ -967,6 +1137,7 @@ def status(cfg) -> str:
         try:
             lines.append("database: " + ", ".join(f"{c} {s} {n}" for c, s, n in conn.execute("select category, status, count(*) from credentials group by 1, 2")))
             lines.append("integrity: " + conn.execute("pragma integrity_check").fetchone()[0])
+            lines.append("organisers: " + ("published" if _flag_set(conn) else "not published (they are in the record only)"))
         finally:
             conn.close()
     except AdminError as exc:
@@ -1023,6 +1194,10 @@ def main(argv=None) -> int:
     s.add_argument("--rows", required=True, help="the list (JSON) with the corrected names and studios; everything else in it must match the record")
     s.add_argument("--pdf-dir", required=True, help="the folder with <CODE>.pdf for every certificate that changes (made with `verify pdfs` from the same list)")
     common(s)
+    s = sub.add_parser("publish-organisers", help="publish the organisers' certificates (the designer's PDFs) with the names printed on them; later, correct a name")
+    s.add_argument("--rows", required=True, help="the list (JSON) of EVERY organiser with the name printed on his certificate; everything else in it must match the record")
+    s.add_argument("--pdf-dir", required=True, help="the folder with <CODE>.pdf for every organiser who is published or corrected (single pages titled with their own code)")
+    common(s)
     sub.add_parser("upgrade-db", help="once: bring the credentials database to schema 3 (the top five studios are winners); keeps a backup")
     s = sub.add_parser("put-pdf", help="replace only the PDF")
     s.add_argument("code")
@@ -1056,6 +1231,8 @@ def main(argv=None) -> int:
                 res = add(cfg, a.rows, a.pdf_dir, dry_run=a.dry_run, assume_yes=a.yes)
             elif a.cmd == "edit-many":
                 res = edit_many(cfg, a.rows, a.pdf_dir, dry_run=a.dry_run, assume_yes=a.yes)
+            elif a.cmd == "publish-organisers":
+                res = publish_organisers(cfg, a.rows, a.pdf_dir, dry_run=a.dry_run, assume_yes=a.yes)
             elif a.cmd == "put-pdf":
                 res = put_pdf(cfg, a.code, a.pdf, dry_run=a.dry_run, assume_yes=a.yes)
             else:
