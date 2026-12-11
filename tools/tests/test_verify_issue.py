@@ -130,10 +130,18 @@ def test_a_qualifier_list_read_after_the_finals_gives_finalists_nothing_new(conn
     assert not [c for c in store.all_rows(conn) if c.category == "PAR" and c.username == "ctf.username"]
 
 
-def test_ranks_one_to_three_are_winners_and_four_up_are_finalists(conn, tmp_path):
-    f = issue.read_finals(write(tmp_path, "f.csv", "username,studio,rank\na,S1,1\nb,S2,2\nc,S3,3\nd,S4,4\ne,S5,40\n"))
+def test_ranks_one_to_five_are_winners_and_six_up_are_finalists(conn, tmp_path):
+    f = issue.read_finals(write(tmp_path, "f.csv", "username,studio,rank\na,S1,1\nb,S2,2\nc,S3,3\nd,S4,4\ne,S5,5\nf,S6,6\ng,S7,40\n"))
     issue.issue(conn, issue_date="2026-12-12", finals=f)
-    assert {c.username: c.category for c in store.all_rows(conn)} == {"a": "ACH", "b": "ACH", "c": "ACH", "d": "APP", "e": "APP"}
+    assert {c.username: c.category for c in store.all_rows(conn)} == {"a": "ACH", "b": "ACH", "c": "ACH", "d": "ACH", "e": "ACH", "f": "APP", "g": "APP"}
+
+
+def test_a_winning_team_of_four_gets_four_certificates_for_its_place(conn, tmp_path):
+    rows = "".join(f"p{place}m{m},Team {place},{place}\n" for place in range(1, 6) for m in range(1, 5))
+    issue.issue(conn, issue_date="2026-12-12", finals=issue.read_finals(write(tmp_path, "f.csv", "username,studio,rank\n" + rows)))
+    got = [(c.category, c.studio_rank) for c in store.all_rows(conn)]
+    assert len(got) == 20 and all(cat == "ACH" for cat, _ in got) and sorted({r for _, r in got}) == [1, 2, 3, 4, 5]
+    assert all(got.count(("ACH", r)) == 4 for r in range(1, 6))
 
 
 def test_a_changed_finals_rank_is_reported_not_silently_changed(conn, tmp_path):
@@ -197,7 +205,7 @@ def valid(conn):
 @pytest.mark.parametrize("order", ["prelims-first", "finals-first"])
 def test_a_finalist_whose_finals_id_differs_is_still_one_person_by_username(conn, tmp_path, order):
     p = issue.read_prelims(write(tmp_path, "p.csv", "user_id,username,studio\n5,alice,S\n"))
-    f = issue.read_finals(write(tmp_path, "f.csv", "username,studio,rank,user_id\nAlice,S,5,77\n"))
+    f = issue.read_finals(write(tmp_path, "f.csv", "username,studio,rank,user_id\nAlice,S,6,77\n"))
     steps = [("p", p), ("f", f)] if order == "prelims-first" else [("f", f), ("p", p)]
     for kind, rows in steps:
         issue.issue(conn, issue_date="2026-12-12", **({"prelims": rows} if kind == "p" else {"finals": rows}))
@@ -230,7 +238,7 @@ def test_two_studios_cannot_share_a_rank(tmp_path):
 
 def test_names_match_across_unicode_forms_and_spacing_but_are_stored_as_given(conn, tmp_path):
     issue.issue(conn, issue_date="2026-11-30", prelims=issue.read_prelims(write(tmp_path, "p.csv", "user_id,username,studio\n5,José,Two  Spaces\n")))
-    issue.issue(conn, issue_date="2026-12-12", finals=issue.read_finals(write(tmp_path, "f.csv", "username,studio,rank\nJOSÉ,Two  Spaces,4\n")))
+    issue.issue(conn, issue_date="2026-12-12", finals=issue.read_finals(write(tmp_path, "f.csv", "username,studio,rank\nJOSÉ,Two  Spaces,6\n")))
     assert [c.category for c in store.all_rows(conn) if c.status == "valid"] == ["APP"]
     par = next(c for c in store.all_rows(conn) if c.category == "PAR")
     assert par.studio_name == "Two  Spaces", "a double space inside a name is part of the name"
@@ -250,11 +258,11 @@ def test_withdraw_then_reissue_corrects_a_finals_rank(conn, tmp_path):
     issue.issue(conn, issue_date="2026-12-12", finals=issue.read_finals(write(tmp_path, "f.csv", "username,studio,rank,user_id\nbob,S,2,9\n")))
     old = store.all_rows(conn)[0]
     store.withdraw(conn, old.verify_code, "rank was wrong")
-    r = issue.issue(conn, issue_date="2026-12-13", finals=issue.read_finals(write(tmp_path, "f2.csv", "username,studio,rank,user_id\nbob,S,5,9\n")),
+    r = issue.issue(conn, issue_date="2026-12-13", finals=issue.read_finals(write(tmp_path, "f2.csv", "username,studio,rank,user_id\nbob,S,6,9\n")),
                     reissue={old.verify_code})
     assert r.issued["APP"] == 1
     new = next(c for c in store.all_rows(conn) if c.status == "valid")
-    assert new.category == "APP" and new.studio_rank == 5 and new.verify_code != old.verify_code
+    assert new.category == "APP" and new.studio_rank == 6 and new.verify_code != old.verify_code
 
 
 @pytest.mark.parametrize("which", ["valid", "missing", "not-in-lists"])

@@ -18,6 +18,10 @@ def test_a_code_has_the_agreed_shape_and_alphabet():
     assert codes.PREFIX == "L3M0N26"
     assert codes.CATEGORIES == ("ORG", "PAR", "ACH", "APP")
     assert codes.ALPHABET == "BCDFGHJKLMNPQRSTVWXYZ" and len(codes.ALPHABET) == 21
+
+
+def test_the_top_five_studios_are_the_winners():
+    assert codes.WINNER_PLACES == 5  # the organisers' decision of 10 Dec 2026 (it was three before)
     assert not set("AEIOU") & set(codes.ALPHABET), "no vowels: no I/O look-alikes and no accidental words"
     assert codes.make("PAR", "BKXQT") == "L3M0N26-PAR-BKXQT"
     for bad in [("PAR", "BKXQ"), ("PAR", "BKXQTT"), ("PAR", "BKXQA"), ("XYZ", "BKXQT"), ("par", "BKXQT"), ("PAR", "bkxqt")]:
@@ -113,8 +117,8 @@ def test_the_agreed_event_names_and_roles():
 @pytest.mark.parametrize("category, change", [
     ("ORG", dict(username="someone")), ("ORG", dict(studio_name="Test")), ("ORG", dict(name="  ")), ("ORG", dict(studio_rank=1)),
     ("PAR", dict(studio_rank=3)), ("PAR", dict(name="Jane")), ("PAR", dict(studio_name="")), ("PAR", dict(username=None)),
-    ("ACH", dict(studio_rank=4)), ("ACH", dict(studio_rank=None)), ("ACH", dict(studio_rank=0)),
-    ("APP", dict(studio_rank=3)), ("APP", dict(studio_rank=None)),
+    ("ACH", dict(studio_rank=6)), ("ACH", dict(studio_rank=None)), ("ACH", dict(studio_rank=0)),
+    ("APP", dict(studio_rank=3)), ("APP", dict(studio_rank=5)), ("APP", dict(studio_rank=None)),
     ("PAR", dict(role="Winner")), ("ACH", dict(event_name="L3m0n CTF 2026")),
     ("PAR", dict(issue_date="30/11/2026")),
 ])
@@ -192,3 +196,141 @@ def test_a_withdrawn_persons_code_can_be_reissued_but_two_valid_ones_cannot_exis
     store.insert(db, cred("PAR", "CDFGH", source_ref="prelims:user:7"))
     with pytest.raises(store.StoreError):
         store.insert(db, cred("PAR", "DFGHJ", source_ref="prelims:user:7"))
+
+
+# ------------------------------------------------------------------ the top five studios are winners (10 Dec 2026)
+
+@pytest.mark.parametrize("rank", [1, 2, 3, 4, 5])
+def test_every_one_of_the_five_places_is_a_winner(db, rank):
+    c = store.insert(db, cred("ACH", suffix="BKXQT", studio_rank=rank))
+    assert store.get(db, c.verify_code).role == "Winner" and store.get(db, c.verify_code).studio_rank == rank
+
+
+@pytest.mark.parametrize("rank", [6, 7, 40])
+def test_from_the_sixth_place_down_a_finalist_is_an_appreciation(db, rank):
+    c = store.insert(db, cred("APP", suffix="BKXQT", studio_rank=rank))
+    assert store.get(db, c.verify_code).role == "Participant"
+
+
+def test_four_members_of_one_team_can_hold_the_same_place(db):
+    for n, suffix in enumerate(["BKXQT", "CDFGH", "DFGHJ", "FGHJK"]):
+        store.insert(db, cred("ACH", suffix=suffix, studio_rank=4, source_ref=f"finals:{n}", username=f"member{n}", studio_name="Team Four"))
+    assert db.execute("select count(*) from credentials where studio_rank = 4").fetchone()[0] == 4
+
+
+# ------------------------------------------------------------------ upgrading a schema 2 database (the three-place rule) to schema 3
+
+def _schema_2(path):
+    """A database exactly as the tools made it before 10 Dec 2026: winners were ranks 1-3, finalists 4 and up, the schema stamp was 2."""
+    sql = store.SCHEMA.replace(f"studio_rank BETWEEN 1 AND {codes.WINNER_PLACES}", "studio_rank BETWEEN 1 AND 3").replace(f"studio_rank > {codes.WINNER_PLACES}", "studio_rank >= 4")
+    assert sql != store.SCHEMA
+    raw = sqlite3.connect(str(path))
+    raw.executescript(sql)
+    raw.execute("INSERT INTO meta (key, value) VALUES ('schema', '2')")
+    raw.commit()
+    return raw
+
+
+def _fill_schema_2(raw):
+    def add(code, cat, **kw):
+        cols = dict(verify_code=code, category=cat, event_name=store.EVENT[cat], role=store.ROLE[cat], issue_date="2026-11-30", source_ref=f"ref:{code}")
+        cols.update(kw)
+        raw.execute(f"INSERT INTO credentials ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})", tuple(cols.values()))
+    add("L3M0N26-ORG-A1O0E", "ORG", name="Jane Doe")
+    add("L3M0N26-PAR-BKXQT", "PAR", username="alice", studio_name="Test")
+    add("L3M0N26-PAR-CDFGH", "PAR", username="bob", studio_name="Test", status="withdrawn", withdrawn_reason="private reason")
+    add("L3M0N26-ACH-DFGHJ", "ACH", username="carol", studio_name="Winners", studio_rank=2)
+    add("L3M0N26-APP-FGHJK", "APP", username="dave", studio_name="Others", studio_rank=9)
+    # a code replaced by one that was added AFTER it (the order a qualifier who reaches the finals leaves behind)
+    add("L3M0N26-PAR-GHJKL", "PAR", username="erin", studio_name="Test", status="replaced", replaced_by="L3M0N26-ACH-HJKLM")
+    add("L3M0N26-ACH-HJKLM", "ACH", username="erin", studio_name="Winners", studio_rank=1)
+    raw.commit()
+
+
+def _everything(path):
+    c = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        return c.execute("SELECT * FROM credentials ORDER BY id").fetchall(), c.execute("SELECT key, value FROM meta ORDER BY key").fetchall()
+    finally:
+        c.close()
+
+
+def test_a_schema_2_database_is_refused_with_the_way_out(tmp_path):
+    _schema_2(tmp_path / "old.sqlite").close()
+    with pytest.raises(store.StoreError, match="upgrade"):
+        store.connect(tmp_path / "old.sqlite")
+
+
+def test_the_upgrade_keeps_every_row_and_allows_five_places(tmp_path):
+    path = tmp_path / "old.sqlite"
+    raw = _schema_2(path)
+    _fill_schema_2(raw)
+    raw.close()
+    rows_before, meta_before = _everything(path)
+    message = store.upgrade(path)
+    rows_after, meta_after = _everything(path)
+    assert rows_after == rows_before, "ids, codes, reasons, the replaced-by link: nothing may differ"
+    assert dict(meta_before)["schema"] == "2" and dict(meta_after)["schema"] == "3"
+    assert "7 records" in message
+    conn = store.connect(path)
+    try:
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == [] and conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'credentials_%'")}
+        assert {"credentials_person", "credentials_suffix"} <= names
+        store.insert(conn, cred("ACH", suffix="JKLMN", studio_rank=5, source_ref="finals:new"))          # five places are allowed now
+        with pytest.raises(store.StoreError):
+            store.insert(conn, cred("APP", suffix="KLMNP", studio_rank=5, source_ref="finals:new2"))     # and the sixth is where finalists begin
+        with pytest.raises(store.StoreError):
+            store.insert(conn, cred("PAR", suffix="BKXQT", source_ref="again"))                          # the other rules still hold (the suffix is unique)
+    finally:
+        conn.close()
+
+
+def test_the_upgrade_keeps_a_copy_of_the_old_database_and_does_not_run_twice(tmp_path):
+    path = tmp_path / "old.sqlite"
+    raw = _schema_2(path)
+    _fill_schema_2(raw)
+    raw.close()
+    old_bytes = path.read_bytes()
+    store.upgrade(path)
+    copies = [p for p in tmp_path.iterdir() if p != path]
+    assert len(copies) == 1 and copies[0].read_bytes() == old_bytes
+    again = store.upgrade(path)
+    assert "already" in again and [p for p in tmp_path.iterdir() if p != path] == copies
+
+
+def test_an_old_finalist_in_the_fourth_or_fifth_place_stops_the_upgrade_and_changes_nothing(tmp_path):
+    path = tmp_path / "old.sqlite"
+    raw = _schema_2(path)
+    _fill_schema_2(raw)
+    raw.execute("INSERT INTO credentials (verify_code, category, event_name, role, username, studio_name, studio_rank, issue_date, source_ref) "
+                "VALUES ('L3M0N26-APP-LMNPQ', 'APP', ?, ?, 'frank', 'Fourth', 4, '2026-12-12', 'ref:frank')", (store.EVENT["APP"], store.ROLE["APP"]))
+    raw.commit()
+    raw.close()
+    before = path.read_bytes()
+    with pytest.raises(store.StoreError, match="fourth or fifth"):
+        store.upgrade(path)
+    assert path.read_bytes() == before and [p for p in tmp_path.iterdir()] == [path]
+
+
+def test_a_database_whose_table_was_edited_by_hand_is_not_upgraded(tmp_path):
+    path = tmp_path / "odd.sqlite"
+    raw = sqlite3.connect(str(path))
+    raw.executescript(store.SCHEMA.replace(f"studio_rank BETWEEN 1 AND {codes.WINNER_PLACES}", "studio_rank BETWEEN 1 AND 9"))
+    raw.execute("INSERT INTO meta (key, value) VALUES ('schema', '2')")
+    raw.commit()
+    raw.close()
+    before = path.read_bytes()
+    with pytest.raises(store.StoreError, match="does not look like"):
+        store.upgrade(path)
+    assert path.read_bytes() == before
+
+
+def test_the_upgrade_command_works_from_the_command_line(tmp_path):
+    from l3mon import cli
+    path = tmp_path / "old.sqlite"
+    raw = _schema_2(path)
+    _fill_schema_2(raw)
+    raw.close()
+    assert cli.main(["verify", "upgrade", str(path)]) == 0
+    assert cli.main(["verify", "list", str(path)]) == 0

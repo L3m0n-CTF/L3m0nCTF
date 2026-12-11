@@ -1,0 +1,9 @@
+<!-- The organisers' design, as far as the platform server is concerned. Nothing is ever printed from it: the organisers' certificates are the designer's PDFs, which come
+     in finished (cert-admin publish-organisers). The server only needs a design file for the category to tell the certificates it holds from the ones it would have to
+     print (the file's fingerprint goes into every certificate's key). Install it once with tools/ops/cert-admin-update.sh and the option template-org, and never change
+     it afterwards: a different file would make every organiser's certificate look like another design. It holds no name, no code and nothing private. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="842.25px" height="595.5px" viewBox="0 0 842.25 595.5">
+<text id="holder" x="100" y="200" font-size="30">{{NAME}}</text>
+<text x="500" y="560" font-size="12">{{CODE}} · {{DATE}}</text>
+<rect id="qr" x="650" y="300" width="100" height="100"/>
+</svg>

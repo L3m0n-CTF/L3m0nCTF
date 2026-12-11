@@ -95,7 +95,9 @@ The finals system's export format is **not decided yet**. Until it is, the tool 
 python -m l3mon verify issue D:/l3m0nCTF/private-verify/credentials.sqlite --date 2026-12-12 --finals D:/path/to/finals.csv
 ```
 
-Ranks 1-3 become ACH (Winner), 4 and up APP; two studios cannot share a rank. The holders' qualifier codes are marked replaced in the same run.
+Ranks 1-5 become ACH (Winner: the members of the five winning studios, so up to four certificates per place), 6 and up APP; two studios cannot share a rank. The holders' qualifier codes are marked replaced in the same run.
+
+**A database made before 10 Dec 2026** (winners were ranks 1-3, schema 2) refuses to open until it is brought up to date once: `python -m l3mon verify upgrade DB`. It checks that the table is exactly the old one, copies every record across unchanged, and keeps the old file next to it as `DB.schema2.bak`. It stops, changing nothing, if a finalist (APP) code sits in the fourth or fifth place: withdraw it and run `issue --finals ... --reissue CODE` so its holder gets a winner's code.
 
 **Who is who.** A player is recognised by either the platform user id or the username (Unicode-normalised, spaces and case ignored). When the
 two point at two different people already in the database, the run stops and changes nothing: fix the input and run again.
@@ -272,6 +274,8 @@ cert-admin rename L3M0N26-PAR-XXXXX "Real Name" --pdf ~/new.pdf --dry-run     # 
 cert-admin rename L3M0N26-PAR-XXXXX "Real Name" --pdf ~/new.pdf               # asks "Type yes to do it"
 cert-admin put-pdf L3M0N26-PAR-XXXXX --pdf ~/new.pdf                          # only the PDF
 cert-admin withdraw L3M0N26-PAR-XXXXX "why (kept private)"
+cert-admin edit L3M0N26-ACH-XXXXX --name "N" --studio "S" --pdf ~/new.pdf     # a winner's name and/or studio (see "The finals certificates")
+cert-admin edit-many --rows ~/real.json --pdf-dir ~/real                       # the real names of the whole list at once
 cert-admin status                                           # what is on the platform and what was done last
 cert-admin selftest                                         # after the set-up and after any update of the tools; changes nothing
 ```
@@ -293,8 +297,121 @@ fingerprint).
 
 **To undo a change:** run the command again with the old name and the old PDF. (The backups are there if the database itself must go back.)
 
-**What it does not do:** issue new certificates (that is `verify issue` from the owner's computer, then a full publish), organiser certificates, the
-held-back code, and the cards on the players' studio pages (they hold only the code, which does not change).
+**What it does not do:** issue new certificates by itself (that is `verify issue` from the owner's computer, or `cert-admin add` for the finals, below),
+change an organiser's certificate before the organisers are published (see "The organisers' certificates"), publish a held-back code, and change the cards on the
+players' studio pages (they hold only the code, which does not change).
+
+### The finals certificates (winners and finalists)
+
+The top five studios are the winners (`ACH`, places 1 to 5; the four members of a team share their place), every other finalist is `APP` (place 6
+and up). The winners' design is its own file, `ach-template.svg`. Three things matter and all three are checked by the tools:
+
+* **Only the name and the studio can change.** `cert-admin edit` rewrites those two fields of one record and nothing else: the code, the place, the
+  date and the status are not part of what it writes. The QR code on a certificate is drawn from its code, so a corrected certificate carries the very
+  same QR code, and every certificate already handed out or printed stays valid.
+* **The QR code is read back before anything is printed.** `python -m l3mon verify pdfs` fills the design, then decodes the QR code it just drew, the way
+  a phone would (an independent reader that also checks every error-correction word), and compares it with `https://verify.l3m0nctf.xyz/<CODE>`.
+  One mismatch stops the whole run and nothing is printed. `--check-only` does this without printing.
+* **A PDF cannot go on the wrong code.** Every PDF the tool prints is titled with its own code. `cert-admin add`, `edit` and `put-pdf` refuse a PDF
+  whose title names another code, or none.
+
+**The list.** One JSON file lists the certificates: for a winner `verify_code`, `category` (`ACH`), `issue_date`, `source_ref`, `username`,
+`studio_name`, `studio_rank` (1 to 5); for an organiser `verify_code`, `category` (`ORG`), `issue_date`, `source_ref`, `name`. Codes are made with
+`verify issue` (or kept from an earlier run); the list is read strictly (unknown fields, a wrong place, a name with braces, two entries with the same
+code or the same five letters are refused with the entry that is wrong).
+
+**On the laptop (needs Chrome):**
+
+```bash
+python -m l3mon verify pdfs --template ach-template.svg --rows finals-rows.json --out pdfs --check-only      # read every QR code back first
+python -m l3mon verify pdfs --template ach-template.svg --rows finals-rows.json --out pdfs                   # one <CODE>.pdf each
+```
+
+**On the VM, once (the owner's yes first, because it changes the platform VM).** The new tools and the winners' design go in, then the database is
+brought to schema 3 (it keeps a backup), then the certificates are published, then the self-test proves the other certificates did not change:
+
+```bash
+sudo bash tools/ops/cert-admin-update.sh --dry-run --template-ach /tmp/ach-template.svg      # look first (from ~/L3m0nCTF, the release with these tools)
+sudo bash tools/ops/cert-admin-update.sh --template-ach /tmp/ach-template.svg
+cert-admin upgrade-db                                    # once: schema 2 -> 3, five winning places; backup kept
+cert-admin selftest                                      # must say OK before anything is added
+cert-admin add --rows ~/finals-rows.json --pdf-dir ~/pdfs --dry-run
+cert-admin add --rows ~/finals-rows.json --pdf-dir ~/pdfs        # the records, the pages and the PDFs in one checked step
+cert-admin selftest                                      # OK again: the 1,250 participant pages did not change
+```
+
+`add` puts exactly the new pages and PDFs on the live site (it refuses if any other file would differ) and stores the records in the same step; an
+organiser in the list is stored in the record only, until the organisers are published (next section: from then on an organiser added with `add` gets his page and
+his PDF in the same step, and the PDF must be in the folder). It never changes a record that exists: the same list run again only
+makes the live files match, so a run that stopped half way is finished by running the same command again.
+
+**Changing a name or a studio later** (the code, the place and the date stay): make the corrected certificate on the laptop, upload it, run `edit`:
+
+```bash
+python -m l3mon verify pdfs --template ach-template.svg --rows finals-rows.json --code L3M0N26-ACH-XXXXX --name "Real Name" --studio "Real Studio" --out fixed
+cert-admin edit L3M0N26-ACH-XXXXX --name "Real Name" --studio "Real Studio" --pdf ~/fixed/L3M0N26-ACH-XXXXX.pdf --dry-run
+cert-admin edit L3M0N26-ACH-XXXXX --name "Real Name" --studio "Real Studio" --pdf ~/fixed/L3M0N26-ACH-XXXXX.pdf
+```
+
+`--name` or `--studio` alone is fine. `finals-rows.json` on the laptop only has to keep the code, the place and the date right: they never change, so it
+does not matter that the names in it are out of date after an `edit` (`cert-admin find "text"` shows what the record holds now). The `put-pdf` and
+`withdraw` commands work on winners too.
+
+**The real names, all at once (after the finals).** Copy `finals-rows.json`, type the real names and studios into the copy and change nothing else in it
+(the code, the place, the date and the source must stay as they are, or the command refuses), then make the PDFs of the entries that changed and apply
+the list:
+
+```bash
+python -m l3mon verify pdfs --template ach-template.svg --rows finals-rows-real.json --out real                  # the first time every name changes: all of them
+python -m l3mon verify pdfs --template ach-template.svg --rows finals-rows-real.json --out real --code CODE       # a later correction: only that code (repeat --code for more)
+cert-admin edit-many --rows ~/finals-rows-real.json --pdf-dir ~/real --dry-run      # says which of the 20 change, from what to what
+cert-admin edit-many --rows ~/finals-rows-real.json --pdf-dir ~/real                  # one backup, one check, all of them or none
+```
+
+An entry that already matches the record (and the live page) is left alone. The folder must hold a PDF for every entry that changes; a PDF for an entry that does
+not change is refused, unless it is identical to the one already live (so the folder can be reused for a later correction). If a run stops half way ("THE LIVE SITE MAY
+BE HALF UPDATED"), run the same command again with the same files: it sees which live files are behind the record and finishes them.
+**Keep the winners' design on the VM exactly as it was when the winners were published**: every later check compares against it, so `selftest` and
+`edit` stop if it is missing or different.
+
+### The organisers' certificates
+
+The organisers are in the record from the start (`ORG`, role "Organizer", 12 December 2026) but had no page. Their certificates are **the designer's own PDFs**
+(Canva): nothing is printed on the server, and the server only checks and stores them. Publishing is one checked step, like the winners'.
+
+**The files.** One single-page PDF per organiser, named `<CODE>.pdf` and **titled with its own code** (`Certificate of Recognition · L3m0n CTF 2026 · <CODE>`; the
+server refuses a PDF whose title names another code, or none). A designer's multi-page export is split page by page with any PDF tool. **Before anything goes up,
+read every page's QR code back and compare it with the code printed on the same page** (it must decode to `https://verify.l3m0nctf.xyz/<CODE>`): the first export of
+the organisers' certificates had one page whose printed code and QR carried an extra character, and its QR led to an address that does not exist. Such a page is
+corrected on a copy (the designer's file stays as received) or sent back to be re-exported.
+
+**The list.** The same JSON as `add` takes, one entry per organiser and **every organiser of the record, none left out**: `verify_code`, `category` (`ORG`),
+`issue_date`, `source_ref` (as the record has it) and `name` (**as printed on the certificate**). Each entry must match its record in everything but the name; where
+the certificate shows a fuller name than the record, the record is corrected to the certificate's in the same step.
+
+**On the VM, once (the owner's yes first, because it changes the platform VM).**
+
+```bash
+sudo bash tools/ops/cert-admin-update.sh --dry-run --template-org tools/ops/cert-admin-org-design.svg      # from ~/L3m0nCTF, the release with these tools
+sudo bash tools/ops/cert-admin-update.sh --template-org tools/ops/cert-admin-org-design.svg
+cert-admin selftest                                       # OK before anything is published
+cert-admin publish-organisers --rows ~/org-rows.json --pdf-dir ~/org-pdfs --dry-run      # says which names change, from what to what
+cert-admin publish-organisers --rows ~/org-rows.json --pdf-dir ~/org-pdfs                 # the records, the pages and the PDFs in one checked step
+cert-admin selftest                                       # OK again: the other certificates did not change
+```
+
+`org-template.svg` is only the server's way to tell the organisers' certificates from ones it would have to print (it is never printed from; it holds no name and no
+code). Install it once and never change it. The step refuses before it writes anything unless: the list holds every valid organiser of the record and nothing
+else, every entry matches its record (code, date, source), nothing is held back or withdrawn in it, every PDF is a plain one-page PDF titled with its own code, and
+no other PDF is in the folder. Then, exactly like `add`, it builds the whole site twice from copies of the record and refuses unless the only difference is the
+organisers' new pages and PDFs, backs up the real record, corrects the names, sets the flag `organisers_published` in it (from then on every build of the site, the
+selftest included, has the organisers' pages), and swaps the files in. The pages are public like every other certificate page, and carry the same "do not index"
+header. If it stops during the swap it says `HALF UPDATED`: **run the same command again**.
+
+**Later.** A name is corrected by running the same command again with the corrected list and the new PDFs of **only** the organisers who change: the others are left
+alone, and a PDF for an organiser whose name does not change is refused (unless it is the one already live). `cert-admin put-pdf CODE --pdf FILE` replaces only a PDF.
+A new organiser is made with `verify issue` on the laptop and put on with `cert-admin add` (list + PDF). **The way back** from a certificate put on a wrong code is
+`cert-admin withdraw CODE "why"`: the page then says the certificate was withdrawn, without any name, and the PDF is removed.
 
 ### One-time set-up (the owner, after his yes: it changes the platform VM)
 

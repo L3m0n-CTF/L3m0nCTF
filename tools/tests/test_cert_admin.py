@@ -230,6 +230,49 @@ def test_a_pdf_that_is_not_a_plain_one_page_certificate_is_refused_before_anythi
     assert (tree(world.live), sha(world.master)) == before and not Path(world.cfg["BACKUPS"]).exists()
 
 
+SCANNER_WORDS = [b"/JS ", b"/JS\x00", b"/JavaScript", b"/Launch", b"/EmbeddedFile", b"/SubmitForm", b"/ImportData", b"/GoToR", b"/Encrypt", b"/RichMedia", b"/XFA", b"/Type /Page "]
+
+
+def stream_with(body: bytes) -> bytes:
+    return b"10 0 obj\n<< /Length %d >>\nstream\n" % len(body) + body + b"\nendstream\nendobj\n"
+
+
+@pytest.mark.parametrize("word", SCANNER_WORDS)
+def test_binary_stream_data_that_happens_to_hold_a_scanner_word_is_not_a_script(word):
+    """A font or an image is compressed binary: three of its random bytes can spell `/JS` (it happened with a Canva certificate: an embedded font). The safety scan reads
+    the PDF's syntax, not the data inside its streams."""
+    data = pdf("x", extra=stream_with(b"\x0bP[Q8\x01\xd5'y" + word + b"\xd8\xfc[\xd8~a\xe0"))
+    assert admin.read_pdf(_write(data)) == data
+
+
+@pytest.mark.parametrize("where", ["before", "after"])
+@pytest.mark.parametrize("word", [b"<< /S /JavaScript /JS (x) >>\n", b"<< /S /Launch >>\n", b"/Encrypt 9 0 R\n"])
+def test_a_script_in_the_syntax_is_still_refused_next_to_a_stream(word, where):
+    extra = word + stream_with(b"\x00\x01") if where == "before" else stream_with(b"\x00\x01") + word
+    with pytest.raises(admin.AdminError, match="plain PDF"):
+        admin.read_pdf(_write(pdf("x", extra=extra)))
+
+
+def test_a_script_in_a_streams_own_dictionary_is_still_refused():
+    data = pdf("x", extra=b"10 0 obj\n<< /Length 2 /JS (app.alert(1)) >>\nstream\nab\nendstream\nendobj\n")
+    with pytest.raises(admin.AdminError, match="plain PDF"):
+        admin.read_pdf(_write(data))
+
+
+def test_a_second_page_is_still_counted_when_a_stream_sits_between_the_pages():
+    extra = stream_with(b"\x00\x01") + b"11 0 obj\n<< /Type /Page /Parent 2 0 R >>\nendobj\n"
+    with pytest.raises(admin.AdminError, match="more than one page"):
+        admin.read_pdf(_write(pdf("x", extra=extra)))
+
+
+def _write(data: bytes) -> Path:
+    import tempfile
+    f = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False)
+    f.write(data)
+    f.close()
+    return Path(f.name)
+
+
 def test_a_missing_pdf_file_is_refused(world):
     with pytest.raises(admin.AdminError, match="no such file"):
         admin.rename(world.cfg, "L3M0N26-PAR-BCDFG", "Thomas Anderson", world.tmp / "nope.pdf", assume_yes=True)

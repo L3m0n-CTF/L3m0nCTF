@@ -74,6 +74,11 @@ def e(text) -> str:
     return html.escape(str(text), quote=True)
 
 
+def print_title(category: str, code: str) -> str:
+    """The title of a printed certificate (it becomes the PDF's /Title: the code is in it, so a PDF can be matched to its certificate)."""
+    return f"{CERT[category][0]} · L3m0n CTF 2026 · {code}"
+
+
 def human_date(iso: str) -> str:
     d = date.fromisoformat(iso)
     return f"{d.day} {MONTHS[d.month - 1]} {d.year}"
@@ -403,8 +408,7 @@ def build(db_path: Path, out: Path, *, sponsors_dir: Path | None = None, base_ur
             if previous.get("files", {}).get(rel) == digest:
                 pdfs[c.verify_code] = _Reused(old, digest)
                 continue
-        jobs[c.verify_code] = (certificate.print_page(t, certificate.fill(t, values), f"{CERT[c.category][0]} · L3m0n CTF 2026 · {c.verify_code}"),
-                                  c.issue_date)
+        jobs[c.verify_code] = (certificate.print_page(t, certificate.fill(t, values), print_title(c.category, c.verify_code)), c.issue_date)
     if jobs and log:
         log(f"Printing {len(jobs)} PDF certificate(s) ({len(pdfs)} unchanged ones reused)...")
     try:

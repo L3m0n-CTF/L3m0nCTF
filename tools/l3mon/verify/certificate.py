@@ -35,7 +35,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import codes, qr
+from . import codes, qr, qr_read
 
 # the designs that ship with the tool (a starting point; the organisers' own design replaces one with --certificate CAT=file.svg)
 BUNDLED = {"PAR": Path(__file__).resolve().parent / "certificates" / "participant.svg"}
@@ -199,6 +199,32 @@ def fill(t: Template, values: dict) -> str:
         sym = qr.svg(values["URL"], **colours)
         return sym.replace("<svg ", f'<svg x="{attrs["x"]}" y="{attrs["y"]}" width="{attrs["width"]}" height="{attrs["height"]}" ', 1)
     return _QR.sub(qr_el, svg_text, count=1)
+
+
+# the QR symbol qr.svg draws, as fill() places it: a nested <svg x y width height viewBox="0 0 N N"> with the light square and ONE path of dark runs
+_QR_SYMBOL = re.compile(r'<svg x="[^"]*" y="[^"]*" width="[^"]*" height="[^"]*" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 (\d+) \1"[^>]*>.*?<path d="([^"]+)"', re.S)
+
+
+def qr_text(filled: str) -> str:
+    """READ the QR code in a filled design (or a print page) the way a phone does, from the modules that are drawn, with an independent reader that also
+    checks every error-correction word, and return the text it holds. Raises CertificateError when there is no symbol or it does not read."""
+    m = _QR_SYMBOL.search(filled)
+    if not m:
+        raise CertificateError("there is no QR code in the certificate to read")
+    try:
+        res = qr_read.decode(qr_read.grid_from_path(m.group(2), int(m.group(1)) - 8))
+    except Exception as exc:  # a damaged symbol can fail in many ways inside the reader; none of them is a symbol that reads
+        raise CertificateError(f"the QR code on the certificate does not read ({type(exc).__name__})") from None
+    if not (res.get("format_ok") and res.get("rs_ok")) or res.get("text") is None:
+        raise CertificateError(f"the QR code on the certificate does not read ({'; '.join(res.get('errors', [])) or 'damaged'})")
+    return res["text"]
+
+
+def check_qr(filled: str, expected_url: str) -> None:
+    """The QR code of this certificate must READ BACK as exactly this certificate's address, or nothing is printed."""
+    got = qr_text(filled)
+    if got != expected_url:
+        raise CertificateError(f"the QR code on the certificate points to {got!r}, not to {expected_url!r}")
 
 
 # Runs in the print page before printing: shrinks a filled-in text that has grown past the room it has, then keeps it where the design put the

@@ -1,4 +1,5 @@
-"""An independent QR Code Model 2 reader for sampled module matrices (ISO/IEC 18004), used only by the tests.
+"""An independent QR Code Model 2 reader for sampled module matrices (ISO/IEC 18004): the tests use it, and so does `verify pdfs`, to read back the QR code it
+is about to print and refuse a certificate whose QR does not decode to that certificate's own address.
 
 It was written separately from tools/l3mon/verify/qr.py, from the standard alone and without reading the encoder, so the two cannot share a mistake:
 it reads both format-information copies (BCH-checked), the version information, the zigzag data, de-interleaves the blocks, checks every
@@ -250,3 +251,14 @@ def decode(rows):
     res['_codewords'] = cws
     res['_blocks'] = blocks
     return res
+
+
+def grid_from_path(path: str, n: int) -> list[str]:
+    """The module grid a QR symbol of l3mon.verify.qr.svg draws: one rectangle per run of dark modules (`M4,4h7v1h-7z`, a run of 1 being one module),
+    or, in the older drawing, one rectangle per module (`M4 4h1v1h-1z`). n is the symbol's width in modules; the quiet zone is 4 modules wide."""
+    import re
+    grid = [["0"] * n for _ in range(n)]
+    for x, y, w in re.findall(r"M(\d+)[ ,](\d+)h(\d+)v1h-\3z", path):
+        for i in range(int(w)):
+            grid[int(y) - 4][int(x) - 4 + i] = "1"
+    return ["".join(r) for r in grid]

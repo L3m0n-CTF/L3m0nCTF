@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 from l3mon.verify import codes, issue, site, store
-from qr_reference_reader import decode as qr_read
+from l3mon.verify.qr_read import decode as qr_read
 
 BASE = "https://verify.example.test"
 
